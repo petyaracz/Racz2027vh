@@ -10,10 +10,11 @@
 
 # -- head -- #
 
+setwd('~/Github/Racz2027vh')
+
 set.seed(1337)
 library(tidyverse)
 library(janet)
-library(here)
 
 # -- functions -- #
 
@@ -31,17 +32,17 @@ transcribeIPA = function(dat) {
 
 # -- read -- #
 
-train = read_tsv(here('dat', 'dzsungel.tsv'))
+train = read_tsv('dat/be3_ranint.tsv')
 
 # segment column plus binary feature columns; empty cells are genuine NAs
 features = read.delim(
-  here('dat', 'siptar_torkenczy_toth_racz_hungarian.tsv'),
+  'dat/siptar_torkenczy_toth_racz_hungarian.tsv',
   na.strings = ''
 )
 
 # -- transcribe -- #
 
-words = transcribeIPA(train$stem)
+words = transcribeIPA(train$lemma)
 
 # -- run janet -- #
 
@@ -49,4 +50,4 @@ result = run_janet(features, words, gap_penalty = 1.0)
 
 # -- write -- #
 
-write_tsv(result$word_distances, here('dat', 'word_distances.tsv.gz'))
+write_tsv(result$word_distances, 'dat/word_distances.tsv.gz')

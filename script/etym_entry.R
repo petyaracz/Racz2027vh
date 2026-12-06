@@ -72,8 +72,7 @@ getRuninStart = function(lemma) {
 lines = read_lines('dat/uesz.txt') |>
   str_remove('^\\f+') # drop page-break form feeds that precede the first character of 3234 lines
 
-etym = read_tsv('dat/lemma_ranint.tsv') # lemmas and random intercepts from source_corpus.R
-
+etym = read_tsv('dat/be1checked_hand_checked.tsv') |> filter(drop == 'no') # hand-checked forms
 # -- index -- #
 
 hw_pattern = '^(\\S+?)[¹²³⁴⁵⁶⁷⁸⁹]* (?:([×∆†]) )?(A:|→ (\\S+))' # headword, homograph index, marker, then attestations (A:) or cross-reference (→ target)
@@ -161,4 +160,4 @@ etym |>
 
 # -- write -- #
 
-write_tsv(etym, 'dat/lemma_ranint_etym.tsv', na = '') # empty cell where no entry
+write_tsv(etym, 'dat/be2_etym.tsv', na = '') # empty cell where no entry

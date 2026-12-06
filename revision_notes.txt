@@ -1,0 +1,55 @@
+source_corpus.R: grab back vowel + e lemmas from webcorpus
+
+output: be1.tsv
+
+checked in two passes. reason for each drop is in the comment column.
+
+LLM pass:
+- words in hunspell dictionary (263): hand-checked in an earlier round. LLM kept these decisions and only added drop reasons.
+- words not in hunspell with lemma_freq >= 1000 (1668): judged by LLM.
+- words not in hunspell with lemma_freq < 1000: dropped by rule, not judged.
+
+output: be1checked.tsv (LLM)
+
+hand pass:
+- rows sorted keeps first, then drops in be1 order (be1 order follows frequency of the bare nominative form, not lemma_freq).
+- first 2000 rows hand-checked: all 223 LLM keeps and 1777 drops. these include all positives.
+- 13 decisions changed: 9 LLM keeps dropped, 4 LLM drops kept. one of these (kóder, lemma_freq 752) is kept despite the lemma_freq rule.
+- 12 drops still labelled "CHECK: borderline foreign word": drop confirmed by hand.
+- not hand-checked: 194 LLM drops with lemma_freq >= 1000 that fall after row 2000 in be1 order.
+- result: 218 keeps.
+
+output: be1checked_hand_checked.tsv (HUMAN)
+
+etym_entry: add entry from uesz. uesz is not in repo, script pairs entry or subentry with word. can be cross-referenced with html: https://uesz.nytud.hu/
+
+output: be2_etym.tsv
+
+a human grabs source language, first mention year / century based on UESZ or wiktionary where uesz not available. an LLM completes using human pattern after l30. all hand-checked. two new columns: international if word is marked as international in uesz, slang if human thinks the word is a slang form. also, colloquialisms coded as other even if there is source language: matek from matematika (Latin) alkesz from alkoholista (Latin) -- but these are very far from source language.
+
+output: be2_etym_checked.tsv (LLM)
+output: be2_etym_checked_hand_checked.tsv (HUMAN)
+
+filter_corpus.R
+
+grabs frequencies from webcorpus for the lemmas. counts forms across suffixes that do vary (so ban/ben but not ként, kor). non-variable forms, stems included.
+
+then, fits a glmm predicting cbind(back_count,front_count) ~ (1|xpostag) + (1|lemma) and grabs lemma ranint. these are saved. basic frequencies are saved for housekeeping.
+
+output: be3_ranint.tsv (be2 with etym info only no comments and the ranints)
+output: be3_wide.tsv (be3_ranint but with all the freq counts the model is based on)
+
+we calculate phonological distances and word vector-based semantic distances on this output, giving us two distance matrices.
+
+get_semantic_distances.py
+complete_semantic_distances.R
+calculate_phon_distances.R
+
+these won't work without adding the word embedding file locally:
+
+https://corpus.nytud.hu/efnilex-vect/
+
+output: word_distances.tsv.gz (phon dist)
+output: semantic_distances.csv (sem dist)
+
+fit_krr

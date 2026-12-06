@@ -21,18 +21,18 @@ import numpy as np  # vector operations for cosine distance
 
 
 # --- paths (relative to repo root, assumed cwd) ---
-TSV_PATH = "dat/dzsungel.tsv"           # input word list
+TSV_PATH = "dat/be3_ranint.tsv"           # input word list
 TGZ_PATH = "hunembed0.0.tgz"           # word2vec archive
 OUT_PATH = "dat/semantic_distances.csv" # output pairwise distances
 
 
 def load_target_words(tsv_path):
-    """Read the stem column from the TSV, return a set of target words."""
+    """Read the lemma column from the TSV, return a set of target words."""
     words = []                                          # ordered list to keep output stable
     with open(tsv_path, newline="", encoding="utf-8") as f:  # open file
         reader = csv.DictReader(f, delimiter="\t")      # tab-separated
         for row in reader:                              # iterate rows
-            words.append(row["stem"].strip())           # collect stem column
+            words.append(row["lemma"].strip())           # collect lemma column
     return words                                        # return list
 
 

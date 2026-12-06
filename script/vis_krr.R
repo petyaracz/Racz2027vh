@@ -24,7 +24,7 @@ save_panel = function(plot, name, i, width, height){
 
 # -- read -- #
 
-d = read_tsv(here('dat', 'real_words_krr_lo_preds.tsv'))
+d = read_tsv('dat/real_words_krr_lo_preds.tsv')
 
 # -- words -- #
 
@@ -40,22 +40,20 @@ write_lines(words, 'dat/words.txt')
 
 detym = d |> 
   mutate(
-    borrowing_period = ifelse(is.na(borrowing_period), 'unknown', borrowing_period) |> 
+    century = ifelse(is.na(century), 'unknown', century) |> 
       fct_relevel('unknown', after = Inf),
-    borrowing_language = ifelse(is.na(borrowing_language), 'other', borrowing_language) |> 
-      fct_relevel('other', after = Inf)
   ) |>  
   mutate(
     n1 = n(),
-    .by = borrowing_language
+    .by = language
   ) |> 
   mutate(
     n2 = n(),
-    .by = borrowing_period
+    .by = century
   ) |> 
   mutate(
-    borrowing_language2 = glue('{borrowing_language} (n = {n1})'),
-    borrowing_period2 = glue('{borrowing_period} (n = {n2})')
+    borrowing_language2 = glue('{language} (n = {n1})'),
+    borrowing_period2 = glue('{century} (n = {n2})')
   )
 
 # -- words -- #
@@ -68,23 +66,21 @@ label_stems = c('kódex', 'duett', 'szoftver',  'fotel', 'haver', 'fater', 'mace
 
 d |> 
   mutate(
-    stem_log10_freq = log10(stem_freq / 9000),
-    borrowing_label = ifelse(is.na(borrowing_label), '', borrowing_label),
-    borrowing_label = ifelse(is.na(borrowing_label), '', borrowing_label),
+    stem_log10_freq = log10(lemma_freq / 9000),
     international2 = case_when(
       is.na(international) ~ '',
       international ~ 'international word',
       !international ~ ''
+    ),
+    colloquial2 = case_when(
+      is.na(colloquial) ~ '',
+      colloquial ~ 'international word',
+      !colloquial ~ ''
     )
   ) |> 
-  arrange(-log_odds_back) |> 
-  select(stem,stem_log10_freq,log_odds_back,borrowing_label,international2) |> 
+  arrange(-ranint) |> 
+  select(stem,stem_log10_freq,ranint,international2) |> 
   knitr::kable('latex', digits = 2)
-
-# -- counts -- #
-
-d |> 
-  summarise(sum = sum(back) + sum(front))
 
 ################################
 # descriptive stats

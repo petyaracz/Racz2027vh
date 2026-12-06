@@ -1,4 +1,2 @@
-check be1checked.tsv
-rerun etym
-re-extract labels
-watch out: some words that you threw out in etym phase are now back in
+finish fit_krr (no big label to fit on, no educated/colloquial)
+catch up with vis_krr
