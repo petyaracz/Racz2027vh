@@ -1,0 +1,4 @@
+check be1checked.tsv
+rerun etym
+re-extract labels
+watch out: some words that you threw out in etym phase are now back in

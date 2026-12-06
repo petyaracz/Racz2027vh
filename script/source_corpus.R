@@ -8,7 +8,7 @@ library(tidyverse)
 library(glmmTMB)
 
 c = arrow::read_parquet('~/Github/Webcorpus2FrequencyList/frequencies.parquet')
-be1 = read_tsv('dat/be1checked.tsv')
+be1 = read_tsv('dat/be1checked.tsv') |> filter(drop == 'no') # hand-checked keeps only
 
 ## get forms
 
@@ -17,23 +17,23 @@ n = c |>
     xpostag == '[/N][Nom]', 
     lemma_syl_count == 2, 
     lemma == form,
-    hunspell
+    # hunspell
     )
 
-# be = n |> 
+# be = n |>
 #   mutate(
 #     vowels = str_remove_all(lemma, '[^aáeéiíoóöőuúüű]')
-#   ) |> 
+#   ) |>
 #   filter(
 #     str_detect(vowels, '[aáoóuú]e'),
 #     str_detect(lemma, '[^aáeéiíoóöőuúüű]$')
 #          )
 # 
-# be |> 
+# be |>
 #   select(lemma,vowels)
 # 
-# be |> 
-#   select(lemma,lemma_freq) |> 
+# be |>
+#   select(lemma,lemma_freq) |>
 #   write_tsv('dat/be1.tsv')
 
 # hand-check: drop if
@@ -41,9 +41,8 @@ n = c |>
 # has more prevalent pronunciation (burleszk, latens, ádvent)
 # has more spellings (sparhelt, sparherd, sparhert - kept the first one. also kukker gukker mater máter)
 
-be_forms = c |> 
-  filter(hunspell) |> 
-  filter(
+be_forms = c |>
+  filter( # no hunspell filter: hunspell is a lemma-level flag and would drop hand-kept lemmas missing from the dictionary (kolesz, komment)
     lemma %in% be1$lemma,
     str_detect(xpostag, '^\\[\\/N\\]'),
     str_starts(form, fixed(lemma)) # drop spelling variants (boxer, boyler): otherwise str_remove leaves the whole form and its back stem vowel reads as a back suffix
