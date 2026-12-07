@@ -1,6 +1,11 @@
 """
-Extract pairwise cosine distances between words in dzsungel.tsv
+Extract pairwise cosine distances between lemmas in dat/be3_ranint.tsv
 using a word2vec embedding file.
+
+Embedding vocabulary is untagged, case-sensitive surface forms. Each lemma
+is matched exactly, so the vector used is that of the bare (unsuffixed)
+form; inflected forms are not pooled. Lemmas whose bare form is not in the
+vocabulary are reported and dropped.
 
 Dependency: numpy  (pip install numpy)
 
@@ -11,7 +16,6 @@ Output: dat/semantic_distances.csv
 """
 
 import csv          # read TSV and write output CSV
-import math         # for sqrt in fallback; not used directly but kept for clarity
 import os           # path operations
 import sys          # exit on fatal error
 import tarfile      # extract the .tgz without a shell call
@@ -21,7 +25,7 @@ import numpy as np  # vector operations for cosine distance
 
 
 # --- paths (relative to repo root, assumed cwd) ---
-TSV_PATH = "dat/be3_ranint.tsv"           # input word list
+TSV_PATH = "dat/be3_wordlist.tsv"           # input word list
 TGZ_PATH = "hunembed0.0.tgz"           # word2vec archive
 OUT_PATH = "dat/semantic_distances.csv" # output pairwise distances
 
@@ -87,9 +91,9 @@ def cosine_distance(a, b):
 
 def main():
     # --- load target word list ---
-    words = load_target_words(TSV_PATH)                 # read stems from TSV
+    words = load_target_words(TSV_PATH)                 # read lemmas from TSV
     target_set = set(words)                             # set for O(1) lookup
-    print(f"Target words: {len(words)} stems from {TSV_PATH}")
+    print(f"Target words: {len(words)} lemmas from {TSV_PATH}")
 
     # --- extract embedding file ---
     print(f"Extracting {TGZ_PATH} ...")

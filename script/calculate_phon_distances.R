@@ -16,23 +16,9 @@ set.seed(1337)
 library(tidyverse)
 library(janet)
 
-# -- functions -- #
-
-# Hungarian orthography to the IPA-like transcription janet is keyed on. This
-# reproduces the `transcribed` column of dzsungel.tsv exactly for the current
-# word list. The 'ly' rule is inert here (no stem contains 'ly') but is kept
-# because it was present when the shipped matrix was built.
-transcribeIPA = function(dat) {
-  dat |> stringr::str_replace_all(c(
-    'x' = 'ks', 'cs' = 'č', 'zs' = 'ž', 'ty' = 'ṯ', 'gy' = 'ḏ',
-    'ny' = 'ṉ', 'sz' = 'ß', 's' = 'š', 'ß' = 's', 'ck' = 'kk',
-    'codec' = 'kodek', 'ch' = 'h', 'ly' = 'j'
-  ))
-}
-
 # -- read -- #
 
-train = read_tsv('dat/be3_ranint.tsv')
+train = read_tsv('dat/be3_wordlist.tsv')
 
 # segment column plus binary feature columns; empty cells are genuine NAs
 features = read.delim(

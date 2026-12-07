@@ -30,14 +30,12 @@ a human grabs source language, first mention year / century based on UESZ or wik
 output: be2_etym_checked.tsv (LLM)
 output: be2_etym_checked_hand_checked.tsv (HUMAN)
 
-filter_corpus.R
+combine_data.R
 
 grabs frequencies from webcorpus for the lemmas. counts forms across suffixes that do vary (so ban/ben but not ként, kor). non-variable forms, stems included.
+sets up categories.
 
-then, fits a glmm predicting cbind(back_count,front_count) ~ (1|xpostag) + (1|lemma) and grabs lemma ranint. these are saved. basic frequencies are saved for housekeeping.
-
-output: be3_ranint.tsv (be2 with etym info only no comments and the ranints)
-output: be3_wide.tsv (be3_ranint but with all the freq counts the model is based on)
+output: be3_freqs.tsv
 
 we calculate phonological distances and word vector-based semantic distances on this output, giving us two distance matrices.
 
@@ -52,4 +50,15 @@ https://corpus.nytud.hu/efnilex-vect/
 output: word_distances.tsv.gz (phon dist)
 output: semantic_distances.csv (sem dist)
 
-fit_krr
+note: semantic distances are calculated on uncapitalised bare forms.
+
+good: no leakage (most suffixes harmonise and that's what we're measuring)
+bad: thinner.
+
+complete_data.R
+
+filters be3 so it only has words with word vector data
+
+output: be4_filt.tsv
+
+fit_gp

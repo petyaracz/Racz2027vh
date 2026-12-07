@@ -1,11 +1,10 @@
-# tidy up be2 hand checked, add freqs from corpus, fit model
+# tidy up be2 hand checked, add freqs from corpus, code contrasts
 
 # -- setup, load -- #
 
 setwd('~/Github/Racz2027vh')
 
 library(tidyverse)
-library(glmmTMB)
 
 # -- functions -- #
 
@@ -36,10 +35,14 @@ d = d |>
     International = ifelse(is.na(International), '', International),
     Slang = ifelse(is.na(Slang), '', Slang),
     international = International == 'International',
-    colloquial = Slang == 'Slang',
-    transcribed = transcribeIPA(lemma) # key for the phonological distance matrix
+    marked_slang = Slang == 'Slang',
+    transcribed = transcribeIPA(lemma), # key for the phonological distance matrix
+    label = case_when(
+      language %in% c('Italian','French','Latin','Spanish') ~ 'educated', 
+      language %in% c('German','Yiddish') ~ 'colloquial'
+    )
   ) |>
-  select(lemma,transcribed,lemma_freq,language,year,century,international,colloquial)
+  select(lemma,transcribed,lemma_freq,language,year,century,international,marked_slang,label)
 
 # -- set up corpus freqs -- #
 
@@ -116,30 +119,11 @@ be_forms_filt_wide = full_join(be_forms_filt_back,be_forms_filt_front) |>
 # 
 # be_forms |> filter(lemma %in% c('kolesz')) |> count(suffix_back)
 
-# -- fit model -- #
+# -- combine stuff -- #
 
-fit1 = glmmTMB(cbind(back_count,front_count) ~ (1|xpostag) + (1|lemma), data = be_forms_filt_wide, family = binomial)
-
-tags = ranef(fit1)[[1]][[1]] |> 
-  rownames_to_column() |> 
-  as_tibble() |> 
-  arrange(`(Intercept)`)
-
-lemmas = ranef(fit1)[[1]][[2]] |> 
-  rownames_to_column() |> 
-  as_tibble() |> 
-  arrange(`(Intercept)`) |> 
-  rename(
-    lemma = rowname,
-    ranint = `(Intercept)`
-  )
-
-# -- combine -- #
-
-lemmas = left_join(d,lemmas)
-freqs = left_join(be_forms_filt_wide, lemmas, by = c('lemma', 'lemma_freq')) # counts with etym info and ranints |> left_join(d)
+be_final = left_join(d,be_forms_filt_wide)
 
 # -- write -- #
 
-write_tsv(lemmas, 'dat/be3_ranint.tsv')
-write_tsv(freqs, 'dat/be3_wide.tsv')
+write_tsv(be_final, 'dat/be3_freq.tsv')
+write_tsv(d, 'dat/be3_wordlist.tsv')
