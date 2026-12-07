@@ -296,4 +296,13 @@ stopifnot(!anyNA(loo)) # every lemma predicted
 be5 = read_tsv('dat/be4_filt.tsv') |> # be4 as it is on disk, not the model data
   left_join(select(loo, lemma, pred_gp_loo_phon, pred_gp_loo_sem), by = 'lemma') # one prediction per lemma, repeated on its rows
 
+ranint = ranef(back1)[[1]][[1]] |> 
+  rownames_to_column() |> 
+  rename(
+    lemma = rowname,
+    ranint = `(Intercept)`
+  )
+
+be5 = left_join(be5,ranint)
+
 write_tsv(be5, 'dat/be5_preds.tsv')

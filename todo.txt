@@ -1,2 +1,2 @@
-finish fit_krr (no big label to fit on, no educated/colloquial)
-catch up with vis_krr
+vis
+readme

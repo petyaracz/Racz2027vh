@@ -1,12 +1,13 @@
 # -- head -- #
 
+setwd('~/Github/Racz2027vh')
+
 set.seed(1337)
 library(tidyverse)
 library(glue)
 library(ggthemes)
 library(ggrepel)
 library(patchwork)
-library(here)
 
 # -- panel output -- #
 
@@ -24,21 +25,26 @@ save_panel = function(plot, name, i, width, height){
 
 # -- read -- #
 
-d = read_tsv('dat/real_words_krr_lo_preds.tsv')
+d = read_tsv('dat/be5_preds.tsv')
 
 # -- words -- #
 
 words = d |> 
-  pull(stem) |> 
+  distinct(lemma) |> 
   paste(collapse = '|')
 
 words = paste0('(',words,')')
 
 write_lines(words, 'dat/words.txt')
 
+# -- words only -- #
+
+dsum = d |> 
+  distinct(lemma,ranint,llfpm10,language,year,century,international,pred_gp_loo_phon,pred_gp_loo_sem)
+
 # -- etym -- #
 
-detym = d |> 
+dsum = dsum |> 
   mutate(
     century = ifelse(is.na(century), 'unknown', century) |> 
       fct_relevel('unknown', after = Inf),
@@ -52,8 +58,9 @@ detym = d |>
     .by = century
   ) |> 
   mutate(
-    borrowing_language2 = glue('{language} (n = {n1})'),
-    borrowing_period2 = glue('{century} (n = {n2})')
+    language2 = ifelse(language %in% c('Yiddish','Latin','Italian','German','French','English'), language, 'Other'),
+    borrowing_language = glue('{language2} (n = {n1})'),
+    borrowing_period = glue('{century} (n = {n2})')
   )
 
 # -- words -- #
@@ -64,22 +71,16 @@ label_stems = c('kódex', 'duett', 'szoftver',  'fotel', 'haver', 'fater', 'mace
 
 # a little over 9 billion words
 
-d |> 
+dsum |> 
   mutate(
-    stem_log10_freq = log10(lemma_freq / 9000),
     international2 = case_when(
       is.na(international) ~ '',
       international ~ 'international word',
       !international ~ ''
-    ),
-    colloquial2 = case_when(
-      is.na(colloquial) ~ '',
-      colloquial ~ 'international word',
-      !colloquial ~ ''
     )
   ) |> 
   arrange(-ranint) |> 
-  select(stem,stem_log10_freq,ranint,international2) |> 
+  select(lemma,ranint,llfpm10,borrowing_language,borrowing_period,international2) |> 
   knitr::kable('latex', digits = 2)
 
 ################################
@@ -88,13 +89,13 @@ d |>
 
 # lo x lang
 
-detym |> 
+dsum |> 
   filter(borrowing_language != 'other') |> 
   mutate(
-    borrowing_language = borrowing_language |> 
-      fct_relevel('Yiddish','German','English','French','Latin')
+    language2 = language2 |> 
+      fct_relevel('Other','Yiddish','German','English','Italian','French','Latin')
   ) |> 
-  ggplot(aes(log_odds_back,borrowing_language)) +
+  ggplot(aes(ranint,language2)) +
   geom_vline(aes(xintercept = 0), lty = 3) +
   geom_boxplot(width = .25) +
   geom_jitter(width = 0, height = 0.25, alpha = .1) +
@@ -111,14 +112,14 @@ detym |>
 
 ggsave(glue::glue('{panel_dir}/lo_lang.pdf'), width = 6, height = 4)
 
-p0 = d |>
-  ggplot(aes(y = log_odds_back)) +
-  geom_hline(aes(yintercept = 0), lty = 3) +
+p0 = dsum |>
+  ggplot(aes(y = ranint)) +
   geom_histogram(aes(fill = after_stat(y))) +
-  geom_rug(aes(color = log_odds_back)) +
+  geom_rug(aes(color = ranint)) +
+  geom_hline(aes(yintercept = 0), lty = 3) +
   geom_label_repel(
-    data = d |> filter(stem %in% label_stems),
-    aes(x = 0, label = stem),
+    data = dsum |> filter(lemma %in% label_stems),
+    aes(x = 0, label = lemma),
     size = 2.5,
     fill = 'lightgrey',
     min.segment.length = 0
@@ -137,45 +138,48 @@ p0 = d |>
   guides(fill="none",colour = 'none') +
   theme_few()
 
-p1 = detym |> 
-  mutate(borrowing_language = fct_relevel(borrowing_language, 'other', 'Yiddish','German','English','French','Latin')) |> 
-  ggplot(aes(y = borrowing_language)) +
+p1 = dsum |> 
+  mutate(language2 = language2 |> 
+           fct_relevel('Other','Yiddish','German','English','Italian','French','Latin')) |> 
+  ggplot(aes(y = language2)) +
   geom_bar() +
   theme_few() +
   ylab('source language')
 
-p2 = detym |> 
-  mutate(borrowing_period = borrowing_period |> fct_relevel('before 16th c') |> fct_rev()) |> 
+p2 = dsum |> 
+  # mutate(borrowing_period = borrowing_period |> fct_relevel('before 16th c') |> fct_rev()) |>
   ggplot(aes(y = borrowing_period)) +
   geom_bar() +
   theme_few() +
   ylab('first mention')
 
-p3 = detym |> 
-  ggplot(aes(x = first_mention)) +
+p3 = dsum |>
+  mutate(language2 = language2 |> 
+           fct_relevel('Other','Yiddish','German','English','Italian','French','Latin')) |> 
+  ggplot(aes(x = year)) +
   geom_histogram() +
   theme_few() +
-  facet_wrap( ~ borrowing_language, ncol = 2) +
+  facet_wrap( ~ language2, ncol = 2) +
   xlab('first mention') +
   scale_y_continuous(breaks = c(1,3,5))
 
-p0 / (p1 + p2) / p3 + plot_layout(heights = c(1,1,3)) + plot_annotation(tag_levels = 'i')
-ggsave(here('viz', 'data_descriptive_stats.pdf'), width = 4, height = 8)
+bigp = p0 / (p1 + p2) / p3 + plot_layout(heights = c(1,1,3)) + plot_annotation(tag_levels = 'i')
+ggsave(plot = bigp, 'viz/data_descriptive_stats.pdf', width = 4, height = 8)
 
 # p0 needs height for the flipped histogram and its repelled labels; p1/p2 are
 # short bar charts but keep the full width now they are no longer side by side;
 # p3 is 6 facets in 2 columns
-save_panel(p0, 'data_descriptive_stats', 1, width = 4, height = 3.5)
-save_panel(p1, 'data_descriptive_stats', 2, width = 4, height = 2.5)
-save_panel(p2, 'data_descriptive_stats', 3, width = 4, height = 2.5)
-save_panel(p3, 'data_descriptive_stats', 4, width = 4, height = 5)
+# save_panel(p0, 'data_descriptive_stats', 1, width = 4, height = 3.5)
+# save_panel(p1, 'data_descriptive_stats', 2, width = 4, height = 2.5)
+# save_panel(p2, 'data_descriptive_stats', 3, width = 4, height = 2.5)
+# save_panel(p3, 'data_descriptive_stats', 4, width = 4, height = 5)
 
 ################################
 # MDS maps
 ################################
 
 # top row, similarity space
-
+# hmm
 p4 = d |> 
   ggplot(aes(phonological_x,phonological_y,fill = log_odds_back)) +
   geom_point(size = 3, pch = 21, alpha = .75) +
