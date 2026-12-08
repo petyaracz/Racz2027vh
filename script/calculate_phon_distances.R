@@ -1,7 +1,7 @@
 # Regenerates dat/word_distances.tsv.gz, the phonological distance matrix.
 #
 # Not part of the main pipeline: the distance matrix ships with the repo, so
-# dat_setup.R and fit_krr.R run without this script. It is here to document how
+# fit_gp.R and vis.R run without this script. It is here to document how
 # the distances were produced and to let them be rebuilt from scratch.
 #
 # Distances are alignment-based, computed by janet over a binary phonological
@@ -28,7 +28,7 @@ features = read.delim(
 
 # -- transcribe -- #
 
-words = transcribeIPA(train$lemma)
+words = train$transcribed # transcribed in combine_data.R, the key fit_gp.R and vis.R look words up by
 
 # -- run janet -- #
 

@@ -301,7 +301,8 @@ ranint = ranef(back1)[[1]][[1]] |>
   rename(
     lemma = rowname,
     ranint = `(Intercept)`
-  )
+  ) |>
+  mutate(ranint = ranint + fixef(back1)$cond[[1]]) # lemma log-odds for an average suffix tag, same scale as the predictions
 
 be5 = left_join(be5,ranint)
 

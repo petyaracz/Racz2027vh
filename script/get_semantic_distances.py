@@ -1,5 +1,5 @@
 """
-Extract pairwise cosine distances between lemmas in dat/be3_ranint.tsv
+Extract pairwise cosine distances between lemmas in dat/be3_wordlist.tsv
 using a word2vec embedding file.
 
 Embedding vocabulary is untagged, case-sensitive surface forms. Each lemma
