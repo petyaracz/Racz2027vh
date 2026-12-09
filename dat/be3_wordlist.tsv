@@ -11,7 +11,7 @@ panel	panel	223571	French	1953	20	TRUE	FALSE	educated
 hardver	hardver	133417	English	NA	20	FALSE	FALSE	NA
 balett	balett	87544	Italian	1791	18	TRUE	FALSE	educated
 advent	advent	81081	Latin	1470	15	FALSE	FALSE	educated
-kódex	kódekš	122990	Latin	1559	16	FALSE	FALSE	educated
+kódex	kódeks	122990	Latin	1559	16	FALSE	FALSE	educated
 transzfer	transfer	87598	English	NA	20	FALSE	FALSE	NA
 klaszter	klaster	72146	English	NA	20	FALSE	FALSE	NA
 komment	komment	266988	English	NA	21	FALSE	FALSE	NA
@@ -38,7 +38,7 @@ bojler	bojler	25309	English	NA	20	FALSE	FALSE	NA
 nonszensz	nonsens	16551	English	NA	19	FALSE	FALSE	NA
 makett	makett	42231	Italian	1902	20	TRUE	FALSE	educated
 skanzen	škanzen	26458	Swedish	NA	20	FALSE	FALSE	NA
-latex	latekš	16317	Latin	NA	20	FALSE	FALSE	educated
+latex	lateks	16317	Latin	NA	20	FALSE	FALSE	educated
 puffer	puffer	21029	German	NA	19	FALSE	FALSE	colloquial
 szovjet	sovjet	340921	Russian	1895	19	FALSE	FALSE	NA
 roller	roller	22986	German	1932	20	FALSE	FALSE	colloquial
@@ -46,7 +46,7 @@ kráter	kráter	30791	Latin	1636	17	FALSE	FALSE	educated
 lúzer	lúzer	19533	English	NA	20	FALSE	TRUE	NA
 fráter	fráter	13052	Latin	1372	14	FALSE	TRUE	educated
 duett	duett	25938	Italian	1799	18	TRUE	FALSE	educated
-forex	forekš	15904	English	NA	20	FALSE	FALSE	NA
+forex	foreks	15904	English	NA	20	FALSE	FALSE	NA
 pollen	pollen	29350	Latin	NA	18	FALSE	FALSE	educated
 rubel	rubel	19855	Russian	1725	18	FALSE	FALSE	NA
 púder	púder	19636	German	1713	18	FALSE	FALSE	colloquial
@@ -60,7 +60,7 @@ konvent	konvent	11736	Latin	1372	14	FALSE	FALSE	educated
 gospel	gošpel	9627	English	NA	20	FALSE	FALSE	NA
 fater	fater	15751	German	1628	17	FALSE	TRUE	colloquial
 tandem	tandem	10068	Latin	NA	19	FALSE	FALSE	educated
-annex	annekš	11381	French	NA	19	FALSE	FALSE	educated
+annex	anneks	11381	French	NA	19	FALSE	FALSE	educated
 drukker	drukker	34067	German	1872	19	FALSE	TRUE	colloquial
 sumer	šumer	9716	Other	NA	19	FALSE	FALSE	NA
 maszek	masek	9770	Other	1951	20	FALSE	TRUE	NA
@@ -167,7 +167,7 @@ flóbert	flóbert	567	French	NA	19	FALSE	FALSE	educated
 pajszer	pajser	1498	German	NA	20	FALSE	FALSE	colloquial
 sakter	šakter	814	Yiddish	1782	18	FALSE	FALSE	colloquial
 sábesz	šábes	745	Yiddish	NA	19	FALSE	FALSE	colloquial
-doyen	doyen	4289	French	NA	19	FALSE	FALSE	educated
+doyen	dojen	4289	French	NA	19	FALSE	FALSE	educated
 srapnel	šrapnel	877	English	1848	19	TRUE	FALSE	NA
 samesz	šames	2511	Yiddish	1864	19	FALSE	FALSE	colloquial
 bagger	bagger	426	German	NA	20	FALSE	FALSE	colloquial
@@ -195,7 +195,7 @@ brúder	brúder	138	German	NA	19	FALSE	FALSE	colloquial
 majszter	majster	137	German	1611	17	FALSE	FALSE	colloquial
 kotlett	kotlett	184	French	NA	19	FALSE	FALSE	educated
 halef	halef	150	Yiddish	NA	19	FALSE	FALSE	colloquial
-lasztex	lastekš	97	English	NA	20	FALSE	FALSE	NA
+lasztex	lasteks	97	English	NA	20	FALSE	FALSE	NA
 prakker	prakker	203	German	NA	19	FALSE	FALSE	colloquial
 subler	šubler	184	German	NA	20	FALSE	FALSE	colloquial
 klapec	klapec	99	Slovak	1774	18	FALSE	FALSE	NA

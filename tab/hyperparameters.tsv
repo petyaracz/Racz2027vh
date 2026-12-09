@@ -1,0 +1,8 @@
+parameter	value
+n_lemmas	199
+phon_distance_share_dropped	0.2598737344716646
+phon_euclidean_vs_alignment_r	0.972866905190964
+sigma_phon	4.833940021257404
+sigma_sem	1.3490626860603663
+kernel_clipped_phon	0
+kernel_clipped_sem	0

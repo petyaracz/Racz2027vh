@@ -2,6 +2,8 @@
 
 Notes from the revision session of 7 December 2026. Numbers come from `script/fit_gp.R`, run on 199 lemmas and 11,855 lemma-by-suffix rows. The exception is the permutation test, which comes from `script/fit_gp_prototype.R` and the earlier setup (see "Permutation test").
 
+**Out of date since 9 December 2026.** Three changes since then: the transcription of *x* and *y* was fixed (6 words), marked slang was dropped from the covariates, and log frequency was added to them. Models 9 and 10 (phon x sem kernel) and the per-covariate tests are new. The reasoning below still holds, but the numbers do not. The current numbers are in `tab/` and the Readme.
+
 ## The reviewer problem
 
 - Reviewer 2: the choice of KRR is not justified; KRR predictions are used as proxies in a second model, which cannot answer the question; a GP would fit and give uncertainty.

@@ -8,12 +8,12 @@ library(tidyverse)
 
 # -- functions -- #
 
-# Hungarian orthography to the transcription word_distances.tsv.gz is keyed on (calculate_phon_distances.R, fit_krr.R)
+# Hungarian orthography to the transcription word_distances.tsv.gz is keyed on (calculate_phon_distances.R, fit_gp.R)
 transcribeIPA = function(dat) {
   dat |> stringr::str_replace_all(c( # rules apply in order
-    'x' = 'ks', 'cs' = 'č', 'zs' = 'ž', 'ty' = 'ṯ', 'gy' = 'ḏ',
+    'x' = 'kß', 'cs' = 'č', 'zs' = 'ž', 'ty' = 'ṯ', 'gy' = 'ḏ', # x via the ß placeholder, so 's' = 'š' below leaves it [ks]
     'ny' = 'ṉ', 'sz' = 'ß', 's' = 'š', 'ß' = 's', 'ck' = 'kk',
-    'codec' = 'kodek', 'ch' = 'h', 'ly' = 'j'
+    'codec' = 'kodek', 'ch' = 'h', 'ly' = 'j', 'y' = 'j' # y left over after the digraphs (doyen) is [j]
   ))
 }
 

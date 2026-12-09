@@ -1,6 +1,6 @@
 # VH
 
-Code and data for a paper on vowel harmony in Hungarian loanwords, using Gaussian process models.
+Code and data for a paper on vowel harmony in Hungarian loanwords, using binomial GLMMs with Gaussian process random effects.
 
 Hungarian loanwords with a back vowel followed by *e* show variable suffix harmony (*fotelban* vs *fotelben*). The project asks two questions:
 
@@ -20,7 +20,8 @@ Rscript script/fit_gp.R
 Rscript script/vis.R
 ```
 
-- `fit_gp.R` prints its model comparison tables and writes `dat/be5_preds.tsv`. It takes about a minute, because it loads the leave-one-out refits from `fit/gp_loo.rds`. `fit/` is not tracked: on a fresh clone, uncomment the refit block in `fit_gp.R` first, which takes about 15 minutes.
+- `fit_gp.R` prints its model comparison tables, writes them to `tab/`, and writes `dat/be5_preds.tsv`. It takes about two minutes, because it loads the leave-one-out refits from `fit/gp_loo.rds`. `fit/` is not tracked: on a fresh clone, uncomment the refit block in `fit_gp.R` first, which takes about 15 minutes.
+- `bootstrap_gp.R` is a parametric bootstrap of the one comparison where the criteria disagree (see *Parametric bootstrap of the label test*). It runs for hours. Its header explains how to run it unattended, and how to summarise a run while it is in progress. It writes `tab/bootstrap_labels.tsv`.
 - `vis.R` writes four PDFs to `viz/`, and one PDF per panel to `~/Documents/latex/vh_krr_hun/viz` (`panel_dir` at the top of the script).
 
 Building the dataset from scratch needs the external inputs below. Its outputs are all tracked in `dat/`.
@@ -58,12 +59,13 @@ Seeds are set to 1337 in every script that needs one. Figures avoid non-ASCII gl
 - Corpus frequency list: https://github.com/petyaracz/Webcorpus2FrequencyList (`frequencies.parquet`), read from `~/Github/Webcorpus2FrequencyList`
 - Word embeddings: http://corpus.nytud.hu/efnilex-vect/ (`hunembed0.0.tgz`)
 - Új magyar etimológiai szótár (UESz): `dat/uesz.txt`, the text of the single-letter PDFs from https://uesz.nytud.hu/downloads.html. The site permits downloading these for personal use. The header of `uesz_scrape.py` describes the download route
+  - The dictionary text is therefore not in this repository, and that includes the entries matched to each word. The `be2_etym*.tsv` files keep where each word's entry is (`entry_type`, `entry_head`, `entry_lines`), but not the entry itself. With `dat/uesz.txt` in place, `etym_entry.R` writes the entries back into `dat/be2_etym.tsv` as an `entry` column. Do not commit that column.
 
 ## Building the dataset
 
 1. `source_corpus.R`: candidate words from the corpus frequency list. Two-syllable nouns in the nominative whose vowels include a back vowel followed by *e*, ending in a consonant. Writes `dat/be1.tsv` (not tracked).
 2. Hand check, iterated until stable: `dat/be1checked.tsv.zip`, then `dat/be1checked_hand_checked.tsv.zip`. Each candidate gets `drop` (yes / no) and a `comment` giving the reason. The main heuristic: a word missing from the hunspell dictionary with a frequency under 1,000 is dropped (96,489 words). Everything else is checked by hand. The commonest reasons for dropping are personal names, unadapted foreign words, other proper nouns, compounds, typos, abbreviations and words that are not nouns. 218 of 98,423 candidates are kept.
-3. `etym_entry.R`: pairs each kept word with its own entry in the UESz text, by deterministic rules: as a headword, as a cross-reference to another headword, or as a run-in sub-entry of a word family. Writes `dat/be2_etym.tsv`.
+3. `etym_entry.R`: pairs each kept word with its own entry in the UESz text, by deterministic rules: as a headword, as a cross-reference to another headword, or as a run-in sub-entry of a word family. Writes `dat/be2_etym.tsv`. The tracked copy has no entry text (see *External inputs*).
 4. Etymology coding:
    - A Claude instance extracted the source language and year of first mention from each paired entry (`dat/be2_etym_checked.tsv`, with notes where a value is an estimate).
    - A human checked every value (`dat/be2_etym_checked_hand_checked.tsv`).
@@ -104,9 +106,9 @@ cbind(back_count, front_count) ~ 1 + (1 | lemma) + (1 | xpostag) +
 
 - `(1 | xpostag)`: some suffixes take back forms more often than others.
 - `(1 | lemma)`: each word's own preference, independent of other words.
-- Each `propto()` term is a second word effect whose covariance matrix is a kernel of the distances, `K = exp(-d^2 / (2 sigma^2))`. Words that are close in that space get correlated effects. This is a Gaussian process over words, fitted together with the counts. The question for each similarity space is whether its variance is above zero: do similar words behave alike?
+- Each `propto()` term is a second word effect whose covariance matrix is a kernel of the distances, `K = exp(-d^2 / (2 sigma^2))`. Words that are close in that space get correlated effects. This is a Gaussian process over words, fitted together with the counts. It has the same structure as a spatial GLMM (Diggle, Tawn & Moyeed 1998), with phonological or semantic distance in place of geographic distance. The question for each similarity space is whether its variance is above zero: do similar words behave alike?
 
-p(back), eight models:
+p(back), ten models:
 
 | model | kernels | covariates |
 |---|---|---|
@@ -118,8 +120,13 @@ p(back), eight models:
 | 6 | phon + sem | yes |
 | 7 | phon | yes |
 | 8 | sem | yes |
+| 9 | phon + sem + phon x sem | no |
+| 10 | phon + sem + phon x sem | yes |
 
-The covariates are international word, source language and marked slang. Languages with fewer than 5 words are merged into Other, and English is the baseline.
+- The covariates are international word, source language and log frequency (`llfpm10`, centred over words). Languages with fewer than 5 words are merged into Other, and English is the baseline.
+- Marked slang is not a covariate. It is hand-coded, and deciding what counts as slang involves too many judgement calls.
+- The phon x sem kernel is the elementwise product of the two kernels. By the Schur product theorem it is a valid covariance matrix. Two words are correlated under it only if they are close in both spaces, so it is the kernel version of an interaction.
+- Model 6 is also refitted three times, each time without one covariate, to test each covariate over the rest of the model. It is refitted once more without both etymological labels (language and international), keeping frequency: this is the label test.
 
 p(colloquial), four models (intercept only, phon, sem, both). These use the 118 words with a stratum label and one binary observation per word, so they have no `(1 | lemma)`.
 
@@ -135,11 +142,11 @@ What `fit_gp.R` does:
 - **Phonological distances: classical scaling, then straight-line distances.** This is done once, before sigma is set, and does not use the outcome.
   1. Start from `D`, the 199 x 199 matrix of janet alignment distances (19,701 word pairs).
   2. Square every entry and double-centre: `B = -1/2 J D^2 J`, where `J = I - 11'/n` subtracts row and column means. If `D` were Euclidean, `B` would be the matrix of inner products between centred word coordinates, and none of its eigenvalues would be negative.
-  3. Eigendecompose `B`. 66 eigenvalues are positive and 132 are negative (one is zero, from the centring). The negative ones are the part of `D` that no space can hold. They carry 26% of the eigenvalue mass: the sum of the absolute negative eigenvalues over the sum of all absolute eigenvalues.
-  4. Keep the 66 positive dimensions. Each word's coordinates are its entries in those eigenvectors, each scaled by the square root of its eigenvalue.
-  5. Take the straight-line distances between words in that 66-dimensional space. These are Euclidean by construction.
+  3. Eigendecompose `B`. 67 eigenvalues are positive and 131 are negative (one is zero, from the centring). The negative ones are the part of `D` that no space can hold. They carry 26% of the eigenvalue mass: the sum of the absolute negative eigenvalues over the sum of all absolute eigenvalues.
+  4. Keep the 67 positive dimensions. Each word's coordinates are its entries in those eigenvectors, each scaled by the square root of its eigenvalue.
+  5. Take the straight-line distances between words in that 67-dimensional space. These are Euclidean by construction.
   - The result keeps the structure of the alignment distances: Pearson r = 0.97 and Spearman rho = 0.97 over the 19,701 pairs.
-  - Every distance grows, because the negative dimensions only ever subtract from a squared distance. The range goes from 0.17 to 6.92 to 0.90 to 7.62, and the median from 3.88 to 4.84.
+  - Every distance grows, because the negative dimensions only ever subtract from a squared distance. The range goes from 0.17 to 6.92 to 0.90 to 7.62, and the median from 3.87 to 4.83.
   - Weakness: the closest pairs grow most in relative terms, so nearest neighbours are the least faithfully kept.
 - **Semantic distances: chord distance.** No repair is involved: the chord distance is the right distance to put into the kernel.
   1. Start from the cosine distances `c = 1 - cos(theta)` between the words' 600-dimensional word2vec vectors.
@@ -147,13 +154,13 @@ What `fit_gp.R` does:
   3. The kernel on chord distances is `exp(-2c / (2 sigma^2)) = exp(-c / sigma^2)`: the cosine distance enters once, not squared.
   - The cosine distances are bunched: 80% of pairs lie between 0.78 and 1.02 (full range 0.41 to 1.20). The chord distances run from 0.90 to 1.55, with a median of 1.35. The bunching makes the semantic kernel flat (see the next bullet).
 - **Sigma and the kernels.**
-  1. Sigma is the median pairwise distance of each Euclidean matrix: 4.84 phonological, 1.35 semantic (the median heuristic). It is computed from the distances alone.
+  1. Sigma is the median pairwise distance of each Euclidean matrix: 4.83 phonological, 1.35 semantic (the median heuristic). It is computed from the distances alone.
   2. The kernel is `K_ij = exp(-d_ij^2 / (2 sigma^2))`. With sigma at the median distance, the median word pair has a kernel correlation of exp(-1/2) = 0.61 in both spaces.
   3. The same two kernels are used in every model. For the stratum models they are cut down to the rows and columns of the 118 labelled words. A submatrix of a valid covariance matrix is itself valid.
   4. Each kernel enters as a correlation matrix (unit diagonal), so its estimated standard deviation is the sd of that similarity effect on the log-odds scale. The variances are estimated in every fit; sigma is not.
   5. As a safeguard, eigenvalues below 1e-6 are raised to 1e-6 and the matrix is rescaled to unit diagonal, so that it is strictly positive definite for fitting. With these kernels this changes nothing: the smallest eigenvalues are 0.005 (phonological) and 0.11 (semantic), and no entry moves by more than 1e-13.
   - Why sigma is fixed rather than estimated: choosing it by likelihood would select it on the outcome, which the 1-df tests do not account for. And when a kernel's variance is 0, sigma has no effect on the model at all, so it cannot be tested together with the variance. With sigma fixed first, each kernel test is a test of one variance.
-  - Weakness: the kernels are fairly flat. Between the 10th and 90th percentile, off-diagonal correlations run from 0.48 to 0.74 (phonological) and 0.57 to 0.65 (semantic), and the first eigenvalue carries 62% of each kernel's trace. This shared component overlaps with the model intercept, which is therefore poorly identified when the kernels are in (model 6: -7.6, SE 2.6). The kernel tests are unaffected.
+  - Weakness: the kernels are fairly flat. Between the 10th and 90th percentile, off-diagonal correlations run from 0.48 to 0.74 (phonological) and 0.57 to 0.65 (semantic), and the first eigenvalue carries 62% of each kernel's trace. This shared component overlaps with the model intercept, which is therefore poorly identified when the kernels are in (model 6: -8.0, SE 2.6). The kernel tests are unaffected.
   - Weakness: if the median is far from the best sigma, the tests lose power. The sensitivity check at half and double sigma covers this.
 
 ### Sensitivity check
@@ -165,10 +172,10 @@ What is refitted: p(back) models 2 (phon), 3 (sem) and 5 (phon + sem). Model 1 h
 The settings:
 
 1. **Half sigma:** 2.42 phonological, 0.67 semantic, on the same Euclidean distances. Narrower kernels: only close neighbours are correlated.
-2. **Double sigma:** 9.68 phonological, 2.70 semantic. Wider kernels: correlations are closer to uniform across all pairs.
+2. **Double sigma:** 9.67 phonological, 2.70 semantic. Wider kernels: correlations are closer to uniform across all pairs.
 3. **Repair on the kernel instead of the distances:**
    - Start from the raw distances: the alignment distances, and the cosine distances, not the chord distances.
-   - Sigma is the median raw distance: 3.88 phonological, 0.91 semantic.
+   - Sigma is the median raw distance: 3.87 phonological, 0.91 semantic.
    - Build the kernel `exp(-d^2 / (2 sigma^2))`. On these distances it is not a valid covariance matrix.
    - Eigendecompose it, raise the negative eigenvalues to 1e-6, rebuild the matrix and rescale it to unit diagonal.
    - The part removed is 9.7% of the phonological kernel's eigenvalue mass and 1.8% of the semantic kernel's (sum of the absolute negative eigenvalues over the sum of all absolute eigenvalues).
@@ -178,24 +185,66 @@ Chi-squared, 1 df:
 
 | setting | phon over intercepts | sem over intercepts | sem added to phon | phon added to sem |
 |---|---|---|---|---|
-| main (Euclidean distances, median sigma) | 67.9 | 49.6 | 50.7 | 69.0 |
-| half sigma | 71.9 | 50.7 | 32.1 | 53.3 |
-| double sigma | 61.1 | 47.3 | 50.7 | 64.4 |
-| repair on the kernel | 68.1 | 50.0 | 48.5 | 66.6 |
+| main (Euclidean distances, median sigma) | 66.2 | 49.6 | 50.1 | 66.7 |
+| half sigma | 71.4 | 50.7 | 32.1 | 52.9 |
+| double sigma | 59.0 | 47.3 | 50.0 | 61.7 |
+| repair on the kernel | 65.7 | 50.0 | 47.9 | 63.7 |
 
 Reading:
 
 - Every test stays large. The weakest, semantics added to phonology at half sigma (32.1), is still three times the chi-squared needed for p = .001 (10.8).
 - Phonology is ahead of semantics in every setting, both on its own and added to the other.
-- The place of the repair matters least: no test moves by more than 2.4.
+- The place of the repair matters least: no test moves by more than 3.0.
 - Sigma matters more, mainly for the tests with both kernels. At half sigma each kernel adds less over the other.
-- Not covered: the models with covariates (4, 6, 7, 8) and the stratum models are not refitted.
+- Not covered: the models with covariates or the phon x sem kernel (4, 6 to 10) and the stratum models are not refitted.
 - Weakness: half and double are a conventional bracket, not derived from the data, and the check runs on the same data as the main analysis.
 
 ### Model comparison
 
-- **Likelihood ratio tests** on nested pairs: each kernel over intercepts only, each kernel added to the other, each kernel over the covariates, and each kernel added to the other plus covariates. A kernel adds one variance parameter, so these are 1-df tests. Testing a variance at zero, its lowest possible value, makes them conservative.
-- **AIC and BIC** over all models, mainly for phonology vs semantics (model 2 vs 3), which are not nested.
+- **Likelihood ratio tests** (`performance::test_likelihoodratio`) on nested pairs: each kernel over intercepts only, each kernel added to the other, each kernel over the covariates, and each kernel added to the other plus covariates; the covariates over each kernel and over both; the phon x sem kernel over the full model; and each covariate dropped from model 6. A kernel adds one variance parameter, so these are 1-df tests. Testing a variance at zero, its lowest possible value, makes them conservative.
+- **Bayes factors** (`performance::test_bf`) on the same pairs, full model over reduced, from the BIC approximation. Also phonology vs semantics (model 2 over 3), which are not nested.
+- **AIC and BIC** over all models.
+
+All three are in `tab/back_tests.tsv`, `tab/back_ic.tsv` and the `colloquial` equivalents.
+
+#### How to read the comparisons, if you would normally pick a model
+
+The usual routine: fit candidate models, compare them by likelihood ratio test, AIC and BIC, keep the best one, interpret its coefficients. Here, five things work differently.
+
+1. **The aim is to test terms, not to pick a model.** The models are a factorial design: phonological kernel, semantic kernel and covariates, each either in or out. Each comparison answers one question, such as "does semantics add anything once phonology and the covariates are in?" (model 7 vs 6). A term is supported when it adds in every context it is tested in: on its own, over the other kernel, over the covariates, and over everything else. The strictest of these tests is the term over everything else. Estimates come from model 6 because it contains every term under test. The tests, not AIC, decide which of its terms are supported.
+2. **The evidence comes from 199 words, not 3.7 million tokens.** Every model has a random intercept per word, and a word has a median of 1,534 tokens. Each word's effect is therefore fixed by its own counts, whatever else is in the model. The kernels and the covariates are word-level terms. They change how plausible the set of 199 word effects is, not how well the counts are fitted (see *Why the predictions come from leave-one-out refits*). So the tests have the power of a 199-word dataset, and the token count does not inflate them.
+3. **A kernel is one parameter, tested at its boundary.** Sigma is fixed in advance, so a kernel term adds a single variance. Its null value, 0, is the lowest a variance can take. The null distribution of the test statistic is then a 50:50 mix of χ²(0) and χ²(1), not χ²(1), so the reported p is twice the correct one. AIC also counts the kernel as one parameter. Both would undercount if sigma had been tuned on the outcome, which is why it is not. AIC here is marginal: the word effects are integrated out. Marginal AIC tends to favour leaving variance terms out (Greven & Kneib 2010), which works against the kernels.
+4. **BIC and the Bayes factors depend on what counts as n.** BIC charges log(n) per parameter. glmmTMB sets n to the number of rows, 11,855: that is 9.4 BIC points per parameter, or 4.7 on the log Bayes factor. The terms tested here are word-level, so n = 199 is arguably the right count: 5.3 per parameter, 2.6 on the log Bayes factor. Counting rows overcharges every term, the 8 covariate parameters most of all (37.5 log Bayes factor units against 21.2). Read BIC and the Bayes factors as conservative. On the Kass & Raftery (1995) scale, a log Bayes factor above 3 (BF > 20) is strong evidence and one above 5 (BF > 150) is very strong.
+   - When the criteria disagree: AIC leans towards more terms, and BIC, with the rows penalty, towards fewer. If the likelihood ratio test, AIC and the Bayes factor agree, the conclusion is safe. If only BIC rejects a term, report the term as supported and say that the BIC penalty counts rows.
+5. **The effect size is the sd, not the chi-squared.** The kernel sds (`tab/back_sd.tsv`) are on the log-odds scale: how much the shared similarity effect varies across words. Words that are close in that space get correlated values of it. The split between kernel variance and idiosyncratic word variance is poorly identified (the word sd drops to 0 once a kernel is in), so it is not a result.
+
+- Weakness: the tests assume the model's covariance structure is right. Only the label test is recalibrated (next section).
+- Weakness: there is no observation-level term for overdispersion. In the earlier setup, adding one moved the chi-squared values by 1 to 2.
+
+### Parametric bootstrap of the label test
+
+Every criterion agrees on the kernels, the phon x sem kernel and international. The one comparison where they disagree is whether the etymological labels add anything over similarity:
+
+- **Reduced model:** phon + sem + frequency.
+- **Full model:** model 6, which adds language and international.
+- **How the criteria split:** the likelihood ratio test and AIC say the labels add something; the BIC Bayes factor says they don't.
+
+`bootstrap_gp.R` recalibrates this chi-squared against its own null distribution:
+
+1. Simulate counts from the fitted reduced model. Each time, new word, suffix tag and kernel effects are drawn from their fitted distributions, and the binomial counts use each row's observed total.
+2. Refit both models to the simulated counts and record the chi-squared.
+3. Repeat 1,000 times. p = (1 + replicates with a chi-squared at least as large as observed) / (1 + replicates).
+
+Why a bootstrap and not a permutation:
+
+- The labels stay attached to their words, so their correlation with phonology is kept. The null is "the labels add nothing beyond similarity".
+- Shuffling the labels would also break their link to phonology, and phonology recovers the strata. The null would then be "the labels are unrelated to everything", which is the wrong question.
+
+The output also reports the mean and 95th percentile of the bootstrap chi-squared against the chi-squared(7) reference, which shows how far the asymptotic test is off.
+
+- Weakness: the null assumes the reduced model is right. If the kernels miss phonology that the labels pick up, the labels get the credit here too. No test fixes this. It is the reading under which the labels matter only because the similarity measures are imperfect.
+- The simulated word effects are centred and set to the fitted level of the word effects. The kernels are flat, so their shared component absorbs the overall level, and that level is not identified apart from the intercept (intercept about -8, fitted word effects about +4 on average). Uncentred draws have mean 0, which gave simulated data at 0.003% to 0.85% back against the observed 4.6%. Those data are nearly all front and carry far less information than the real data. The label test is about differences between words, and centring leaves those alone.
+- Weakness: centring conditions on the overall level, a small departure from a pure parametric bootstrap.
 
 ### Why the predictions come from leave-one-out refits
 
@@ -206,7 +255,7 @@ The reason is that every model gives each word its own effect, and the words hav
 The fit differences come from elsewhere. The likelihood combines two parts:
 
 1. **Data term:** how well the word effects reproduce the counts. This is the same across models to within 3 log-likelihood points.
-2. **Prior term:** how plausible that set of word effects is under the model's covariance. This carries the whole difference: 82 points between models 1 and 6.
+2. **Prior term:** how plausible that set of word effects is under the model's covariance. This carries the whole difference: 78 points between models 1 and 6.
 
 Under model 1, the pattern of preferences is 199 independent accidents. Under model 2, it is what you would expect if phonologically similar words behave alike. That is what the fit statistics measure, so they are informative, but in-sample predictions are not.
 
@@ -241,14 +290,15 @@ script/
   complete_semantic_distances.R  Semantic distances in long, symmetric form
   complete_data.R                Keeps words with a word vector
   fit_gp.R                       Models, comparison, leave-one-out predictions
+  bootstrap_gp.R                 Parametric bootstrap of the label test
   vis.R                          Figures
 
 dat/
   be1checked.tsv.zip             Candidate words, hand check in progress
   be1checked_hand_checked.tsv.zip  Candidate words, final hand check
-  be2_etym.tsv                   Kept words with their UESz entries
-  be2_etym_checked.tsv           Etymology coded from the entries
-  be2_etym_checked_hand_checked.tsv  Etymology, hand-checked
+  be2_etym.tsv                   Kept words with the location of their UESz entries (entry text not included)
+  be2_etym_checked.tsv           Etymology coded from the entries (entry text not included)
+  be2_etym_checked_hand_checked.tsv  Etymology, hand-checked (entry text not included)
   be3_freq.tsv                   Corpus counts by word and suffix tag, 217 words
   be3_wordlist.tsv               Word list with etymology, 217 words
   be4_filt.tsv                   Modelling data, 199 words
@@ -259,8 +309,19 @@ dat/
   siptar_torkenczy_toth_racz_hungarian.tsv  Binary phonological feature matrix, input to janet
   words.txt                      The modelled words as one regular expression, written by vis.R
 
+tab/                             Model output, written by fit_gp.R (and bootstrap_gp.R)
+  hyperparameters.tsv            Sigma and distance diagnostics
+  back_tests.tsv                 p(back): likelihood ratio tests and Bayes factors
+  back_ic.tsv                    p(back): AIC and BIC
+  back_sd.tsv                    p(back): random effect sds
+  back_fixef.tsv                 p(back): fixed effects with Wald 95% intervals
+  colloquial_*.tsv               The same for p(colloquial)
+  sensitivity.tsv                Kernel tests at half and double sigma, and with the repair on the kernel
+  bootstrap_labels.tsv           Bootstrap p value of the label test, once bootstrap_gp.R has run
+
 fit/                             Not tracked
   gp_loo.rds                     Leave-one-out predictions
+  boot/                          Bootstrap chunks from bootstrap_gp.R
 
 gp.md                            Modelling notes
 ```
@@ -280,7 +341,7 @@ gp.md                            Modelling notes
 | `year` | year of first mention, where UESz gives one |
 | `century` | century of first mention: hand-coded, or derived from `year` |
 | `international` | UESz marks the word as international |
-| `marked_slang` | the word is marked as slang |
+| `marked_slang` | the word is marked as slang (hand-coded, not used in the models) |
 | `label` | stratum: `educated` (Latin, French, Italian, Spanish), `colloquial` (German, Yiddish), else `NA` |
 | `llfpm10` | log10 word frequency per million |
 | `xpostag` | morphological tag of the suffix combination |

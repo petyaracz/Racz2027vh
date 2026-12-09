@@ -1,7 +1,7 @@
 # one-step models of back / front suffix choice and of etymological label: replaces fit_krr.R + eval_krr.R
 # each similarity space enters as a lemma random effect whose covariance is the Gaussian kernel of its distances (a Gaussian process over lemmas)
 # sigma is fixed in advance at the median pairwise distance, so it does not look at the outcome. the variances are estimated in every fit.
-# see gp.md for the reasoning.
+# see gp.md for the reasoning. tables are written to tab/.
 
 # -- head -- #
 
@@ -51,6 +51,40 @@ buildKernel = function(dist_matrix, sigma, prefix) {
   return(K) # kernel matrix
 }
 
+# random effect sds of a fit, one row per term
+sdTable = function(m) {
+  tbl = tibble(
+    term = names(m$modelInfo$reStruc$condReStruc), # term labels, e.g. '0 + lemma_phon | g', in the order of VarCorr
+    sd = map_dbl(VarCorr(m)$cond, \(x) attr(x, 'stddev')[1]) # first sd of each term: a propto term has a single free sd
+  )
+  return(tbl) # sds
+}
+
+# fixed effects with Wald 95% intervals: tidy(conf.int = TRUE) fails on propto terms
+fixefTable = function(m) {
+  tbl = tidy(m, effects = 'fixed') |>
+    mutate(
+      conf.low = estimate - qnorm(.975) * std.error, # lower
+      conf.high = estimate + qnorm(.975) * std.error # upper
+    ) |>
+    select(term, estimate, std.error, conf.low, conf.high) # estimates and intervals
+  return(tbl) # estimates
+}
+
+# likelihood ratio test and Bayes factor for a pair of models, reduced first. the Bayes factor is the BIC approximation, full over reduced
+compareModels = function(reduced, full, nested = TRUE) {
+  bf = test_bf(reduced, full) # row 2 is full over reduced
+  lrt = if (nested) test_likelihoodratio(reduced, full)[2, ] else tibble(df_diff = NA, Chi2 = NA, p = NA) # no likelihood ratio test for models that are not nested
+  tbl = tibble(
+    df_diff = lrt$df_diff, # parameters added
+    Chi2 = lrt$Chi2, # likelihood ratio chi-squared
+    p = lrt$p, # conservative for a kernel variance, tested at its boundary
+    log_BF = bf$log_BF[2], # natural log of the Bayes factor, full over reduced
+    BF = bf$BF[2] # Bayes factor, full over reduced
+  )
+  return(tbl) # one row
+}
+
 # -- read -- #
 
 d = read_tsv('dat/be4_filt.tsv') # lemma x suffix tag counts
@@ -60,7 +94,7 @@ s_dist = read_tsv('dat/semantic_distances_ignore_colname.tsv.gz') # cosine dista
 # -- check input -- #
 
 lemma_key = d |> # one row per lemma if the lemma-level columns are constant within lemma
-  distinct(lemma, transcribed, language, international, marked_slang, label)
+  distinct(lemma, transcribed, language, international, llfpm10, label)
 
 stopifnot(
   nrow(distinct(d, lemma, xpostag)) == nrow(d), # one row per lemma x suffix tag
@@ -89,19 +123,39 @@ stopifnot(
 D_phon = embedDistances(D_phon_raw) # phonological: classical scaling, drops the non-Euclidean part of the alignment distances
 D_sem = sqrt(2 * D_sem_raw) # semantic: chord distance between normalised vectors, exact, no repair
 
-attr(D_phon, 'neg_share') # share of the phonological distance structure dropped
-cor(D_phon_raw[upper.tri(D_phon_raw)], D_phon[upper.tri(D_phon)]) # how close the Euclidean version is to the original
-
 # -- kernels -- #
 
 sigma_phon = median(D_phon[upper.tri(D_phon)]) # median pairwise distance
 sigma_sem = median(D_sem[upper.tri(D_sem)]) # median pairwise distance
-c(sigma_phon = sigma_phon, sigma_sem = sigma_sem) # print
 
 K_phon = buildKernel(D_phon, sigma_phon, 'lemma_phon') # phonological kernel
 K_sem = buildKernel(D_sem, sigma_sem, 'lemma_sem') # semantic kernel
 
-c(phon = attr(K_phon, 'neg_share'), sem = attr(K_sem, 'neg_share')) # both 0 up to rounding
+K_int = K_phon * K_sem # elementwise product, valid by the Schur product theorem: two lemmas correlate only if close in both spaces, the kernel version of a phon x sem interaction
+dimnames(K_int) = list(paste0('lemma_int', lemmas), paste0('lemma_int', lemmas)) # match model matrix column names
+
+hyper = tibble(
+  parameter = c(
+    'n_lemmas', # modelled lemmas
+    'phon_distance_share_dropped', # share of the phonological distance structure dropped by classical scaling
+    'phon_euclidean_vs_alignment_r', # how close the Euclidean version is to the alignment distances
+    'sigma_phon', # median pairwise distance
+    'sigma_sem', # median pairwise distance
+    'kernel_clipped_phon', # 0 up to rounding
+    'kernel_clipped_sem' # 0 up to rounding
+  ),
+  value = c(
+    length(lemmas),
+    attr(D_phon, 'neg_share'),
+    cor(D_phon_raw[upper.tri(D_phon_raw)], D_phon[upper.tri(D_phon)]),
+    sigma_phon,
+    sigma_sem,
+    attr(K_phon, 'neg_share'),
+    attr(K_sem, 'neg_share')
+  )
+)
+
+hyper # print
 
 # -- model data -- #
 
@@ -115,8 +169,10 @@ d = d |> # one row per lemma x suffix tag
     lemma = factor(lemma, levels = lemmas), # same order as the kernels
     lemma_phon = lemma, # copy for the phonological kernel term
     lemma_sem = lemma, # copy for the semantic kernel term
+    lemma_int = lemma, # copy for the product kernel term
     g = factor(1), # single group: each kernel term is one multivariate normal draw over all lemmas
-    language = if_else(language %in% rare_languages, 'Other', language) |> fct_relevel('English') # languages with under 5 lemmas go to Other, English (largest) is the baseline
+    language = if_else(language %in% rare_languages, 'Other', language) |> fct_relevel('English'), # languages with under 5 lemmas go to Other, English (largest) is the baseline
+    log_freq = llfpm10 - mean(lemma_key$llfpm10) # log10 frequency per million, centred over lemmas, not rows
   )
 
 lemmas_l = lemmas[lemmas %in% lemma_key$lemma[!is.na(lemma_key$label)]] # lemmas with a label, in kernel order
@@ -145,52 +201,82 @@ back2 = glmmTMB(cbind(back_count, front_count) ~ 1 + (1 | lemma) + (1 | xpostag)
 # model 3: sem
 back3 = glmmTMB(cbind(back_count, front_count) ~ 1 + (1 | lemma) + (1 | xpostag) + propto(0 + lemma_sem | g, K_sem), data = d, family = binomial)
 
-# model 4: international + language + slang
-back4 = glmmTMB(cbind(back_count, front_count) ~ international + language + marked_slang + (1 | lemma) + (1 | xpostag), data = d, family = binomial)
+# model 4: international + language + frequency
+back4 = glmmTMB(cbind(back_count, front_count) ~ international + language + log_freq + (1 | lemma) + (1 | xpostag), data = d, family = binomial)
 
 # model 5: phon + sem
 back5 = glmmTMB(cbind(back_count, front_count) ~ 1 + (1 | lemma) + (1 | xpostag) + propto(0 + lemma_phon | g, K_phon) + propto(0 + lemma_sem | g, K_sem), data = d, family = binomial)
 
-# model 6: phon + sem + international + language + slang
-back6 = glmmTMB(cbind(back_count, front_count) ~ international + language + marked_slang + (1 | lemma) + (1 | xpostag) + propto(0 + lemma_phon | g, K_phon) + propto(0 + lemma_sem | g, K_sem), data = d, family = binomial)
+# model 6: phon + sem + international + language + frequency
+back6 = glmmTMB(cbind(back_count, front_count) ~ international + language + log_freq + (1 | lemma) + (1 | xpostag) + propto(0 + lemma_phon | g, K_phon) + propto(0 + lemma_sem | g, K_sem), data = d, family = binomial)
 
-# model 7: phon + international + language + slang
-back7 = glmmTMB(cbind(back_count, front_count) ~ international + language + marked_slang + (1 | lemma) + (1 | xpostag) + propto(0 + lemma_phon | g, K_phon), data = d, family = binomial)
+# model 7: phon + international + language + frequency
+back7 = glmmTMB(cbind(back_count, front_count) ~ international + language + log_freq + (1 | lemma) + (1 | xpostag) + propto(0 + lemma_phon | g, K_phon), data = d, family = binomial)
 
-# model 8: sem + international + language + slang
-back8 = glmmTMB(cbind(back_count, front_count) ~ international + language + marked_slang + (1 | lemma) + (1 | xpostag) + propto(0 + lemma_sem | g, K_sem), data = d, family = binomial)
+# model 8: sem + international + language + frequency
+back8 = glmmTMB(cbind(back_count, front_count) ~ international + language + log_freq + (1 | lemma) + (1 | xpostag) + propto(0 + lemma_sem | g, K_sem), data = d, family = binomial)
 
-# likelihood ratio tests, reduced vs full. a kernel adds 1 df, a variance tested at its boundary, so p is conservative
-lrt_back = bind_rows(
-  'phon over intercepts' = test_likelihoodratio(back1, back2)[2, ],
-  'sem over intercepts' = test_likelihoodratio(back1, back3)[2, ],
-  'covariates over intercepts' = test_likelihoodratio(back1, back4)[2, ],
-  'sem over phon' = test_likelihoodratio(back2, back5)[2, ],
-  'phon over sem' = test_likelihoodratio(back3, back5)[2, ],
-  'phon over covariates' = test_likelihoodratio(back4, back7)[2, ],
-  'sem over covariates' = test_likelihoodratio(back4, back8)[2, ],
-  'sem over phon + covariates' = test_likelihoodratio(back7, back6)[2, ],
-  'phon over sem + covariates' = test_likelihoodratio(back8, back6)[2, ],
+# model 9: phon + sem + phon x sem
+back9 = glmmTMB(cbind(back_count, front_count) ~ 1 + (1 | lemma) + (1 | xpostag) + propto(0 + lemma_phon | g, K_phon) + propto(0 + lemma_sem | g, K_sem) + propto(0 + lemma_int | g, K_int), data = d, family = binomial)
+
+# model 10: phon + sem + phon x sem + international + language + frequency
+back10 = glmmTMB(cbind(back_count, front_count) ~ international + language + log_freq + (1 | lemma) + (1 | xpostag) + propto(0 + lemma_phon | g, K_phon) + propto(0 + lemma_sem | g, K_sem) + propto(0 + lemma_int | g, K_int), data = d, family = binomial)
+
+# model 6 without one covariate at a time: which covariate carries what the covariates add
+back6_no_international = glmmTMB(cbind(back_count, front_count) ~ language + log_freq + (1 | lemma) + (1 | xpostag) + propto(0 + lemma_phon | g, K_phon) + propto(0 + lemma_sem | g, K_sem), data = d, family = binomial)
+back6_no_language = glmmTMB(cbind(back_count, front_count) ~ international + log_freq + (1 | lemma) + (1 | xpostag) + propto(0 + lemma_phon | g, K_phon) + propto(0 + lemma_sem | g, K_sem), data = d, family = binomial)
+back6_no_freq = glmmTMB(cbind(back_count, front_count) ~ international + language + (1 | lemma) + (1 | xpostag) + propto(0 + lemma_phon | g, K_phon) + propto(0 + lemma_sem | g, K_sem), data = d, family = binomial)
+
+# model 6 without the etymological labels (language, international): the contested comparison, recalibrated by bootstrap_gp.R
+back6_no_labels = glmmTMB(cbind(back_count, front_count) ~ log_freq + (1 | lemma) + (1 | xpostag) + propto(0 + lemma_phon | g, K_phon) + propto(0 + lemma_sem | g, K_sem), data = d, family = binomial)
+
+back_models = list(back1 = back1, back2 = back2, back3 = back3, back4 = back4, back5 = back5, back6 = back6, back7 = back7, back8 = back8, back9 = back9, back10 = back10) # for the tables
+
+map_lgl(back_models, \(m) m$sdr$pdHess) # all TRUE: each fit converged to a proper optimum
+
+# likelihood ratio tests and Bayes factors, reduced vs full. a kernel adds 1 df, a variance tested at its boundary, so p is conservative
+tests_back = bind_rows(
+  'phon over intercepts' = compareModels(back1, back2),
+  'sem over intercepts' = compareModels(back1, back3),
+  'phon vs sem' = compareModels(back3, back2, nested = FALSE), # not nested: Bayes factor only, phon over sem
+  'covariates over intercepts' = compareModels(back1, back4),
+  'sem over phon' = compareModels(back2, back5),
+  'phon over sem' = compareModels(back3, back5),
+  'phon over covariates' = compareModels(back4, back7),
+  'sem over covariates' = compareModels(back4, back8),
+  'sem over phon + covariates' = compareModels(back7, back6),
+  'phon over sem + covariates' = compareModels(back8, back6),
+  'covariates over phon' = compareModels(back2, back7),
+  'covariates over sem' = compareModels(back3, back8),
+  'covariates over phon + sem' = compareModels(back5, back6),
+  'phon x sem over phon + sem' = compareModels(back5, back9),
+  'phon x sem over phon + sem + covariates' = compareModels(back6, back10),
+  'international over the rest of model 6' = compareModels(back6_no_international, back6),
+  'language over the rest of model 6' = compareModels(back6_no_language, back6),
+  'frequency over the rest of model 6' = compareModels(back6_no_freq, back6),
+  'language + international over the rest of model 6' = compareModels(back6_no_labels, back6),
   .id = 'test'
-) |>
-  select(test, df_diff, Chi2, p) # tidy
+)
 
-lrt_back
+tests_back
 
 # AIC for the comparisons that are not nested, phon (2) vs sem (3) above all
-compare_performance(back1, back2, back3, back4, back5, back6, back7, back8, metrics = c('AIC', 'BIC'))
+ic_back = compare_performance(back1, back2, back3, back4, back5, back6, back7, back8, back9, back10, metrics = c('AIC', 'BIC')) |>
+  as_tibble() # drop the print class
 
-# random effect sds, log-odds scale: g is the phon kernel, g.1 the sem kernel. the split between kernel and idiosyncratic lemma variance is not a finding, see gp.md
-map_dbl(VarCorr(back5)$cond, \(x) attr(x, 'stddev')[1]) # first sd of each term: a propto term has a single free sd
-map_dbl(VarCorr(back6)$cond, \(x) attr(x, 'stddev')[1]) # same
+ic_back
 
-# fixed effects of the full model with Wald 95% intervals: tidy(conf.int = TRUE) fails on propto terms
-tidy(back6, effects = 'fixed') |>
-  mutate(
-    conf.low = estimate - qnorm(.975) * std.error, # lower
-    conf.high = estimate + qnorm(.975) * std.error # upper
-  ) |>
-  select(term, estimate, std.error, conf.low, conf.high) # estimates and intervals
+# random effect sds, log-odds scale. the split between kernel and idiosyncratic lemma variance is not a finding, see gp.md
+sd_back = map_dfr(back_models, sdTable, .id = 'model')
+
+sd_back |>
+  filter(model %in% c('back1', 'back5', 'back6')) # intercepts only, both kernels, both kernels + covariates
+
+# fixed effects of every model
+fixef_back = map_dfr(back_models, fixefTable, .id = 'model')
+
+fixef_back |>
+  filter(model == 'back6') # the full model
 
 # -- predicting p(colloquial) -- #
 
@@ -208,20 +294,27 @@ coll3 = glmmTMB(colloquial ~ 1 + propto(0 + lemma_sem | g, K_sem_l), data = l, f
 # model 4: both
 coll4 = glmmTMB(colloquial ~ 1 + propto(0 + lemma_phon | g, K_phon_l) + propto(0 + lemma_sem | g, K_sem_l), data = l, family = binomial)
 
-lrt_coll = bind_rows(
-  'phon over intercept' = test_likelihoodratio(coll1, coll2)[2, ],
-  'sem over intercept' = test_likelihoodratio(coll1, coll3)[2, ],
-  'sem over phon' = test_likelihoodratio(coll2, coll4)[2, ],
-  'phon over sem' = test_likelihoodratio(coll3, coll4)[2, ],
+tests_coll = bind_rows(
+  'phon over intercept' = compareModels(coll1, coll2),
+  'sem over intercept' = compareModels(coll1, coll3),
+  'phon vs sem' = compareModels(coll3, coll2, nested = FALSE), # not nested: Bayes factor only, phon over sem
+  'sem over phon' = compareModels(coll2, coll4),
+  'phon over sem' = compareModels(coll3, coll4),
   .id = 'test'
-) |>
-  select(test, df_diff, Chi2, p) # tidy
+)
 
-lrt_coll
+tests_coll
 
-compare_performance(coll1, coll2, coll3, coll4, metrics = c('AIC', 'BIC')) # phon (2) vs sem (3)
+ic_coll = compare_performance(coll1, coll2, coll3, coll4, metrics = c('AIC', 'BIC')) |> # phon (2) vs sem (3)
+  as_tibble() # drop the print class
 
-map_dbl(VarCorr(coll4)$cond, \(x) attr(x, 'stddev')[1]) # kernel sds: g phon, g.1 sem
+ic_coll
+
+sd_coll = map_dfr(list(coll2 = coll2, coll3 = coll3, coll4 = coll4), sdTable, .id = 'model') # kernel sds, coll1 has none
+
+sd_coll
+
+fixef_coll = map_dfr(list(coll1 = coll1, coll2 = coll2, coll3 = coll3, coll4 = coll4), fixefTable, .id = 'model') # intercepts
 
 # -- sensitivity: sigma and distance implementation -- #
 
@@ -259,7 +352,7 @@ sens = sens |>
   select(-K_phon_s, -K_sem_s) |> # drop the matrices
   unnest(lrt) # one column per test
 
-print(sens, width = Inf) # compare with lrt_back: the conclusions should not depend on sigma or on the implementation
+print(sens, width = Inf) # compare with tests_back: the conclusions should not depend on sigma or on the implementation
 
 # -- leave-one-out predictions -- #
 
@@ -307,3 +400,16 @@ ranint = ranef(back1)[[1]][[1]] |>
 be5 = left_join(be5,ranint)
 
 write_tsv(be5, 'dat/be5_preds.tsv')
+
+dir.create('tab', showWarnings = FALSE) # model output, tracked
+
+write_tsv(hyper, 'tab/hyperparameters.tsv') # sigma and distance diagnostics
+write_tsv(tests_back, 'tab/back_tests.tsv') # p(back) likelihood ratio tests and Bayes factors
+write_tsv(ic_back, 'tab/back_ic.tsv') # p(back) AIC and BIC
+write_tsv(sd_back, 'tab/back_sd.tsv') # p(back) random effect sds
+write_tsv(fixef_back, 'tab/back_fixef.tsv') # p(back) fixed effects
+write_tsv(tests_coll, 'tab/colloquial_tests.tsv') # p(colloquial) likelihood ratio tests and Bayes factors
+write_tsv(ic_coll, 'tab/colloquial_ic.tsv') # p(colloquial) AIC and BIC
+write_tsv(sd_coll, 'tab/colloquial_sd.tsv') # p(colloquial) kernel sds
+write_tsv(fixef_coll, 'tab/colloquial_fixef.tsv') # p(colloquial) intercepts
+write_tsv(sens, 'tab/sensitivity.tsv') # p(back) kernel tests under other sigmas and the other repair
