@@ -1,0 +1,2 @@
+test	chi2_observed	df	p_chisq	n_boot	n_error	n_not_pd	n_negative	boot_mean	boot_q95	chisq_q95	boot_max	n_as_large	p_boot
+language + international over the rest of model 6	29.00507413703599	7	1.4437896656226346e-4	1000	0	0	0	7.6084338749624765	15.744439355528629	14.067140449340167	24.303845393682423	0	9.99000999000999e-4

@@ -246,6 +246,25 @@ The output also reports the mean and 95th percentile of the bootstrap chi-square
 - The simulated word effects are centred and set to the fitted level of the word effects. The kernels are flat, so their shared component absorbs the overall level, and that level is not identified apart from the intercept (intercept about -8, fitted word effects about +4 on average). Uncentred draws have mean 0, which gave simulated data at 0.003% to 0.85% back against the observed 4.6%. Those data are nearly all front and carry far less information than the real data. The label test is about differences between words, and centring leaves those alone.
 - Weakness: centring conditions on the overall level, a small departure from a pure parametric bootstrap.
 
+Result, 1,000 replicates (`tab/bootstrap_labels.tsv`):
+
+| | chi-squared(7) reference | bootstrap null |
+|---|---|---|
+| mean | 7 | 7.61 |
+| 95th percentile | 14.07 | 15.74 |
+| largest | | 24.30 |
+| replicates at least as large as the observed 29.0 | | 0 |
+| p | .00014 | < .001 |
+
+Reading:
+
+- No replicate reached the observed chi-squared, so the bootstrap p is at its floor, 1 / 1,001. Report it as p < .001, not p = .001.
+- Every replicate fitted, with positive definite Hessians and no negative chi-squared, so none was dropped.
+- The chi-squared(7) reference is somewhat liberal here, but not enough to change the result. From the saved replicates in `fit/boot` (not in the table): under the null, the asymptotic test rejects 7.9% of the time at .05 and 2.1% at .01. A chi-squared(7) scaled by 1.087 fits the null well (Kolmogorov-Smirnov p = .82), and on that scale the observed value has p ≈ .0004. That figure extrapolates past the largest replicate.
+- Centring worked: the simulated back rate has a median of 5.8% and a 95% range of 2.1% to 21%, against 4.6% observed. The bootstrap chi-squared does not depend on it (Spearman 0.03).
+- Almost all of the labels' contribution is source language: 27.7 of the 29.0 (`tab/back_tests.tsv`). International adds 0.1.
+- The bootstrap settles the calibration, not the disagreement with BIC. BIC rejects the labels even with n counted as the 199 words instead of the rows: the log Bayes factor would be about -4.0 (29.0 / 2 - 7 / 2 × log 199) instead of -18.3, still strong evidence against on the Kass & Raftery scale. So the split is not an artefact of the rows penalty, and the rule above (report a term as supported if only BIC rejects it) does not settle this case.
+
 ### Why the predictions come from leave-one-out refits
 
 The models fit differently, but their in-sample predictions are almost identical: r = 0.999 between models 2, 3 and 6. Even model 1, without kernels, gives the same predictions.
@@ -317,7 +336,7 @@ tab/                             Model output, written by fit_gp.R (and bootstra
   back_fixef.tsv                 p(back): fixed effects with Wald 95% intervals
   colloquial_*.tsv               The same for p(colloquial)
   sensitivity.tsv                Kernel tests at half and double sigma, and with the repair on the kernel
-  bootstrap_labels.tsv           Bootstrap p value of the label test, once bootstrap_gp.R has run
+  bootstrap_labels.tsv           Bootstrap p value of the label test
 
 fit/                             Not tracked
   gp_loo.rds                     Leave-one-out predictions
