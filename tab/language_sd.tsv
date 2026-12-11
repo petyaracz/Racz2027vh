@@ -1,0 +1,5 @@
+model	term	sd
+lang2	0 + lemma_phon | candidate	2.405968388282065
+lang3	0 + lemma_sem | candidate	1.9809010386112398
+lang4	0 + lemma_phon | candidate	2.9538123957981908
+lang4	0 + lemma_sem | candidate	2.1034175995073245

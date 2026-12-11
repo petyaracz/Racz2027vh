@@ -2,13 +2,8 @@
 #
 # one-step models of two outcomes, each from the phonological and the semantic similarity between words:
 #   p(back): a word's preference for back over front suffixes, from corpus counts (fotelban vs fotelben).
-#   p(colloquial): a word's etymological stratum, colloquial (German, Yiddish) vs educated (Latin, French, Italian, Spanish).
-# replaces the earlier two-step setup (fit_krr.R + eval_krr.R). there, kernel ridge regression (KRR) first turned each distance
-# matrix into one prediction per word, and a second regression then tested those predictions. the predictions were made from the
-# outcome and then treated as measured covariates, so the second regression's tests were not calibrated (Reviewer 2's "proxies"
-# objection). here the distances enter the model of the counts directly, and nothing estimated is treated as known.
-# the reasoning is in gp.md (numbers out of date since 9 December 2026) and in the Readme (current numbers).
-#
+#   p(language): a word's source language, one of English, German, French, Latin, Yiddish and Italian.
+# the distances enter the model of the counts directly, and nothing estimated is treated as known.
 # the model, in words:
 # this is a spatial GLMM (as in Diggle, Tawn & Moyeed 1998) with words in place of places. in a spatial GLMM every location gets a
 # random effect, and two locations' effects are more strongly correlated the closer the locations are on the map. a random effect
@@ -19,8 +14,7 @@
 # a correlation matrix with 1 on the diagonal, near 1 for close words and near 0 for distant ones. sigma sets how fast the
 # correlation falls with distance. sd sets how large the effect is, on the log-odds scale. sigma is fixed in advance at the median
 # pairwise distance, so it never sees the outcome. the sds are estimated in every fit. each kernel test is then a test of one variance.
-# it is the same kernel as in the earlier KRR setup: with a Gaussian outcome, the GP's predicted mean is the KRR prediction. what the
-# GP adds is a likelihood, so the similarity spaces can be tested and compared inside one model of the counts.
+# the GP gives a likelihood, so the similarity spaces can be tested and compared inside one model of the counts.
 #
 # in:
 #   dat/be4_filt.tsv: modelling data, one row per word (lemma) x suffix tag (xpostag): back_count and front_count, plus word-level
@@ -42,12 +36,12 @@
 #   bootstrap_gp.R sources this script and uses d, K_phon, K_sem, back6, back6_no_labels and sdTable from it.
 #
 # tools, and why:
-#   glmmTMB: fits binomial GLMMs by maximum likelihood (Laplace approximation) and has propto(), a random effect term whose
+#   glmmTMB: fits binomial and Poisson GLMMs by maximum likelihood (Laplace approximation) and has propto(), a random effect term whose
 #     covariance is a given matrix times one estimated variance. with the kernel as that matrix, this is a GP with sigma fixed.
 #     lme4 cannot take a given covariance matrix. glmmTMB's own spatial terms (gau(), exp()) take coordinates and estimate the
-#     range, i.e. sigma, from the outcome, which is what fixing sigma avoids. glmmTMB is also the in-house default for GLMMs.
+#     range, i.e. sigma, from the outcome, which is what fixing sigma avoids.
 #     weakness: propto() is marked experimental. on simulated data it recovered the kernel sds but not a small idiosyncratic sd
-#     (gp.md). alternatives: spaMM's corrMatrix() term does the same job. brms with gr(lemma, cov = K) is Bayesian, much slower,
+#     (a check made while developing fit_gp_prototype.R, not in the repo). alternatives: spaMM's corrMatrix() term does the same job. brms with gr(lemma, cov = K) is Bayesian, much slower,
 #     and compares models by LOO or Bayes factors, not by likelihood ratio tests.
 #   performance: likelihood ratio tests (test_likelihoodratio), BIC Bayes factors (test_bf), AIC and BIC (compare_performance).
 #     in-house default, and it takes glmmTMB fits as they are.
@@ -224,7 +218,7 @@ s_dist = read_tsv('dat/semantic_distances_ignore_colname.tsv.gz') # cosine dista
 
 # everything below assumes a few things about the input. they are checked first, and the script stops if one fails.
 # lemma_key is the one-row-per-word table. it fixes the word order of every kernel and model factor, and it is where words are
-# counted (rare languages), where frequency is centred, and where the stratum labels come from. it only has one row per word if
+# counted (rare languages), where frequency is centred, and where the p(language) data come from. it only has one row per word if
 # the word-level columns are constant within each word, which is the third check.
 # the checks, and what would go wrong without each:
 #   1. one row per word x suffix tag: a duplicated row would count the same tokens twice.
@@ -332,7 +326,7 @@ hyper # print
 
 # -- model data -- #
 
-# two data sets: d for p(back), one row per word x suffix tag, and l for p(colloquial), one row per labelled word.
+# two data sets: d for p(back), one row per word x suffix tag, and l for p(language), one row per word x candidate language.
 # languages with fewer than 5 words are merged into Other. a language with one word would be a free dummy for that word and would
 #   take its variance away from the kernels. words are counted in lemma_key, not in d, since a word has many rows in d.
 #   weakness: Other is a mixed bag.
@@ -362,25 +356,47 @@ d = d |> # one row per lemma x suffix tag
     log_freq = llfpm10 - mean(lemma_key$llfpm10) # log10 frequency per million, centred over lemmas, not rows
   )
 
-# p(colloquial) data: the words with a stratum label. colloquial means German or Yiddish, educated means Latin, French, Italian or
-#   Spanish. the others, mostly English, have no label and are left out. one binary observation per word.
-# their kernels are cut from the full kernels: the labelled words' rows and columns, in kernel order. a submatrix of a valid
-#   covariance matrix is valid, and sigma stays the one computed over all words. there is no product kernel: p(colloquial) is not
-#   tested for a phon x sem interaction.
+# p(language) data: the words from six source languages, English, German, French, Latin, Yiddish and Italian. the others (Other
+#   and the languages with under 5 words) are left out. one categorical outcome per word.
+# glmmTMB has no multinomial family, so the multinomial is fitted as a Poisson model, the multinomial-Poisson transformation
+#   (Baker 1994): one row per word x candidate language, y = 1 for the word's own language and 0 for the other five, log link.
+#   Poisson counts conditioned on their total are multinomial. a word intercept absorbs each word's total, which is always 1, so
+#   what is left is the multinomial likelihood.
+# the word intercept is a random effect with its sd fixed at 100, not a fixed effect per word. a fixed word intercept is maximised
+#   instead of integrated, so the Laplace step treats the word total as evidence about the kernel effects and pulls the kernel sds
+#   to 0: in a small simulation (sim_lang.R) with a true kernel sd of 2, it estimated about 0 in 11 of 12 runs. integrated over
+#   a wide prior, the word intercept leaves the multinomial likelihood up to a constant, which cancels in every comparison below.
+# equalto() gives the word intercept a fixed covariance, 100^2 x identity: sd 100, words independent. glmmTMB's map argument cannot
+#   fix it, since glmmTMB rebuilds the map whenever a propto() term is in the model.
+#   weakness: 100 is a convention. the prior has to be wide: it penalises words whose intercept is far from the others', and the
+#   kernel models spread the word intercepts more, so a narrow prior costs them more. at sd 10 the kernel chi-squared values were up
+#   to 2 lower and the kernel sds about 0.5 lower. from sd 30 up nothing changes (checked up to 1000).
+# candidate is the language a row stands for. English is its baseline, as in d.
+# the kernels are cut from the full kernels, as before: a submatrix of a valid covariance matrix is valid, and sigma stays the one
+#   computed over all words. there is no product kernel: p(language) is not tested for a phon x sem interaction.
 
-lemmas_l = lemmas[lemmas %in% lemma_key$lemma[!is.na(lemma_key$label)]] # lemmas with a label, in kernel order
+languages_l = c('English', 'German', 'French', 'Latin', 'Yiddish', 'Italian') # outcome levels, by number of words
 
-l = lemma_key |> # one row per lemma
-  filter(!is.na(label)) |> # colloquial (German, Yiddish) or educated (Latin, French, Italian, Spanish)
+lemmas_l = lemmas[lemmas %in% lemma_key$lemma[lemma_key$language %in% languages_l]] # lemmas from these languages, in kernel order
+
+l = lemma_key |> # one row per lemma, languages not merged
+  filter(language %in% languages_l) |> # six languages
+  select(lemma, language) |> # word and its source language
+  crossing(candidate = languages_l) |> # one row per word x candidate language
   mutate(
-    colloquial = as.numeric(label == 'colloquial'), # outcome
+    y = as.numeric(language == candidate), # 1 for the word's own language, 0 for the other five
+    candidate = fct_relevel(factor(candidate), 'English'), # English (largest) is the baseline
     lemma = factor(lemma, levels = lemmas_l), # same order as the kernels
+    lemma_w = lemma, # copy for the word intercept term
     lemma_phon = lemma, # copy for the phonological kernel term
     lemma_sem = lemma, # copy for the semantic kernel term
-    g = factor(1) # single group
+    g = factor(1) # single group, for the word intercept term
   )
 
-K_phon_l = K_phon[paste0('lemma_phon', lemmas_l), paste0('lemma_phon', lemmas_l)] # labelled lemmas only: a submatrix of a valid kernel is valid
+V_w = diag(100^2, length(lemmas_l)) # word intercept covariance: sd 100, words independent
+dimnames(V_w) = list(paste0('lemma_w', lemmas_l), paste0('lemma_w', lemmas_l)) # match model matrix column names
+
+K_phon_l = K_phon[paste0('lemma_phon', lemmas_l), paste0('lemma_phon', lemmas_l)] # modelled lemmas only: a submatrix of a valid kernel is valid
 K_sem_l = K_sem[paste0('lemma_sem', lemmas_l), paste0('lemma_sem', lemmas_l)] # same
 
 # -- predicting p(fotelban) -- #
@@ -496,7 +512,7 @@ ic_back # print
 
 # effect sizes: the random effect sds, on the log-odds scale. a kernel sd says how much the shared similarity effect varies across
 # words. the chi-squared values above are evidence, not size.
-# the split between kernel and idiosyncratic lemma variance is not a finding: the lemma sd drops to 0 once a kernel is in, see gp.md
+# the split between kernel and idiosyncratic lemma variance is not a finding: the lemma sd drops to 0 once a kernel is in, see the Readme
 sd_back = map_dfr(back_models, sdTable, .id = 'model') # one row per model x term
 
 sd_back |>
@@ -509,50 +525,71 @@ fixef_back = map_dfr(back_models, fixefTable, .id = 'model') # one row per model
 fixef_back |>
   filter(model == 'back6') # the full model
 
-# -- predicting p(colloquial) -- #
+# -- predicting p(language) -- #
 
-# the second question: does either similarity space recover the etymological stratum of a word? one binary outcome per labelled
-# word, colloquial (1) or educated (0), with the kernels cut down to the labelled words.
-# there is one observation per lemma, so there is no idiosyncratic lemma intercept: a binary outcome cannot separate it from the
-# residual, and there is no suffix tag.
-# four models: intercept only, phon, sem, both. no covariates: language would predict the label perfectly, since the label is
-# defined from it.
-# weakness: a binary outcome is where the Laplace approximation is least accurate, so read the kernel sds loosely.
+# the second question: does either similarity space predict a word's source language at all? one categorical outcome per word,
+#   six languages, fitted through the Poisson rows set up in the model data block.
+# every model has a log-odds per language against English (candidate) and the word intercept with its sd fixed at 100. the kernel
+#   term propto(0 + lemma_phon | candidate, K_phon_l) has one group per candidate language: every language, English included, gets
+#   its own kernel effect over the words, and all six share one sd. so a kernel test is still a test of one variance: do words that
+#   are close in the space tend to share a source language? which language is predicted best is not tested. since English gets a
+#   kernel effect too, the tests do not depend on which language is the baseline.
+# four models: intercepts only, phon, sem, both. no covariates.
+# weaknesses:
+#   the Laplace approximation is least accurate on 0/1 outcomes. in the same simulation, phonological kernel, 12 runs per setting:
+#     with a true sd of 0 it found nothing. with a true sd of 2 it estimated a median sd of 1.05 and found the kernel in 3 of the 11
+#     runs that converged, and in one run the kernel model fitted worse than the model without it (an optimiser failure). so the
+#     tests are conservative and low-powered: a significant kernel can be trusted, a non-significant one is weak evidence. the sds
+#     are probably too small and should be read loosely.
+#   one sd for all six languages: a language whose words cluster more tightly than the others' is averaged with them.
+#   log-likelihoods, AIC and BIC include a constant from the fixed word sd, so only differences between these four models mean
+#     anything.
+#   BIC counts rows (1,044), not words (174), so the Bayes factors lean further towards the reduced model than for p(back).
 
-# model 1: intercept only. a plain logistic regression, the overall share of colloquial words
-coll1 = glmmTMB(colloquial ~ 1, data = l, family = binomial)
+# model 1: intercepts only. the share of each language
+lang1 = glmmTMB(y ~ candidate + equalto(0 + lemma_w | g, V_w), data = l, family = poisson)
 
-# model 2: phon. do phonologically similar words share a stratum?
-coll2 = glmmTMB(colloquial ~ 1 + propto(0 + lemma_phon | g, K_phon_l), data = l, family = binomial)
+# model 2: phon. do phonologically similar words share a source language?
+lang2 = glmmTMB(y ~ candidate + equalto(0 + lemma_w | g, V_w) + propto(0 + lemma_phon | candidate, K_phon_l), data = l, family = poisson)
 
-# model 3: sem. do semantically similar words share a stratum?
-coll3 = glmmTMB(colloquial ~ 1 + propto(0 + lemma_sem | g, K_sem_l), data = l, family = binomial)
+# model 3: sem. do semantically similar words share a source language?
+lang3 = glmmTMB(y ~ candidate + equalto(0 + lemma_w | g, V_w) + propto(0 + lemma_sem | candidate, K_sem_l), data = l, family = poisson)
 
 # model 4: both. does either space add anything over the other?
-coll4 = glmmTMB(colloquial ~ 1 + propto(0 + lemma_phon | g, K_phon_l) + propto(0 + lemma_sem | g, K_sem_l), data = l, family = binomial)
+lang4 = glmmTMB(y ~ candidate + equalto(0 + lemma_w | g, V_w) + propto(0 + lemma_phon | candidate, K_phon_l) + propto(0 + lemma_sem | candidate, K_sem_l), data = l, family = poisson)
+
+# the four models, named, so that the tables below carry the model names
+lang_models = list(lang1 = lang1, lang2 = lang2, lang3 = lang3, lang4 = lang4) # for the tables
+
+map_lgl(lang_models, \(m) m$sdr$pdHess) # all TRUE: each fit converged to a proper optimum
 
 # the same comparisons as for p(back), "X over Y" meaning X added to Y
-tests_coll = bind_rows(
-  'phon over intercept' = compareModels(coll1, coll2), # 1 vs 2
-  'sem over intercept' = compareModels(coll1, coll3), # 1 vs 3
-  'phon vs sem' = compareModels(coll3, coll2, nested = FALSE), # not nested: Bayes factor only, phon over sem
-  'sem over phon' = compareModels(coll2, coll4), # 2 vs 4
-  'phon over sem' = compareModels(coll3, coll4), # 3 vs 4
+tests_lang = bind_rows(
+  'phon over intercepts' = compareModels(lang1, lang2), # 1 vs 2
+  'sem over intercepts' = compareModels(lang1, lang3), # 1 vs 3
+  'phon vs sem' = compareModels(lang3, lang2, nested = FALSE), # not nested: Bayes factor only, phon over sem
+  'sem over phon' = compareModels(lang2, lang4), # 2 vs 4
+  'phon over sem' = compareModels(lang3, lang4), # 3 vs 4
   .id = 'test' # row names to a column
 )
 
-tests_coll # print
+tests_lang # print
 
-ic_coll = compare_performance(coll1, coll2, coll3, coll4, metrics = c('AIC', 'BIC')) |> # phon (2) vs sem (3)
+ic_lang = compare_performance(lang1, lang2, lang3, lang4, metrics = c('AIC', 'BIC')) |> # phon (2) vs sem (3)
   as_tibble() # drop the print class
 
-ic_coll # print
+ic_lang # print
 
-sd_coll = map_dfr(list(coll2 = coll2, coll3 = coll3, coll4 = coll4), sdTable, .id = 'model') # kernel sds, coll1 has none
+sd_lang = map_dfr(lang_models[-1], sdTable, .id = 'model') |> # lang1 has no kernel
+  filter(term != '0 + lemma_w | g') # the word intercept sd is fixed at 100, not estimated
 
-sd_coll # print
+sd_lang # print
 
-fixef_coll = map_dfr(list(coll1 = coll1, coll2 = coll2, coll3 = coll3, coll4 = coll4), fixefTable, .id = 'model') # intercepts
+# fixed effects: log-odds of each language against English. only lang1's are worth reading, as the language shares. in the kernel
+# models each language's kernel effect has a large component shared by all words (the kernels are fairly flat, see the kernels
+# block), which trades off with that language's log-odds, so their standard errors are large. the intercept also trades off with
+# the mean word intercept: its standard error is about 100 / sqrt(174) in every model
+fixef_lang = map_dfr(lang_models, fixefTable, .id = 'model') # one row per model x term
 
 # -- sensitivity: sigma and distance implementation -- #
 
@@ -568,7 +605,7 @@ fixef_coll = map_dfr(list(coll1 = coll1, coll2 = coll2, coll3 = coll3, coll4 = c
 # how: the three settings are the rows of one tibble, with their two kernels in list columns. map2 fits models 2, 3 and 5 for each
 #   row and returns the four chi-squared values as a one-row tibble, and unnest spreads them into columns. the formulas are
 #   written inside the anonymous function, so propto() finds K_phon_s and K_sem_s among its arguments.
-# not covered: the models with covariates or the phon x sem kernel, and the p(colloquial) models.
+# not covered: the models with covariates or the phon x sem kernel, and the p(language) models.
 # weakness: half and double are a conventional bracket, not derived from the data.
 
 # p(fotelban) models 2, 3, 5 refitted at half and double sigma, and on the raw distances with the kernel clipped into a valid covariance matrix (the old implementation)
@@ -682,8 +719,8 @@ write_tsv(tests_back, 'tab/back_tests.tsv') # p(back) likelihood ratio tests and
 write_tsv(ic_back, 'tab/back_ic.tsv') # p(back) AIC and BIC
 write_tsv(sd_back, 'tab/back_sd.tsv') # p(back) random effect sds
 write_tsv(fixef_back, 'tab/back_fixef.tsv') # p(back) fixed effects
-write_tsv(tests_coll, 'tab/colloquial_tests.tsv') # p(colloquial) likelihood ratio tests and Bayes factors
-write_tsv(ic_coll, 'tab/colloquial_ic.tsv') # p(colloquial) AIC and BIC
-write_tsv(sd_coll, 'tab/colloquial_sd.tsv') # p(colloquial) kernel sds
-write_tsv(fixef_coll, 'tab/colloquial_fixef.tsv') # p(colloquial) intercepts
+write_tsv(tests_lang, 'tab/language_tests.tsv') # p(language) likelihood ratio tests and Bayes factors
+write_tsv(ic_lang, 'tab/language_ic.tsv') # p(language) AIC and BIC
+write_tsv(sd_lang, 'tab/language_sd.tsv') # p(language) kernel sds
+write_tsv(fixef_lang, 'tab/language_fixef.tsv') # p(language) log-odds of each language against English
 write_tsv(sens, 'tab/sensitivity.tsv') # p(back) kernel tests under other sigmas and the other repair

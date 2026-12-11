@@ -1,5 +1,0 @@
-model	term	sd
-coll2	0 + lemma_phon | g	2.862583715617389
-coll3	0 + lemma_sem | g	2.362415374920913
-coll4	0 + lemma_phon | g	3.143986444021069
-coll4	0 + lemma_sem | g	1.670677165714763

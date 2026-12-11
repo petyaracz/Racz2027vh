@@ -1,13 +1,13 @@
 # VH
 
-Code and data for a paper on vowel harmony in Hungarian loanwords, using binomial GLMMs with Gaussian process random effects.
+Code and data for a paper on vowel harmony in Hungarian loanwords, using GLMMs with Gaussian process random effects.
 
 Hungarian loanwords with a back vowel followed by *e* show variable suffix harmony (*fotelban* vs *fotelben*). The project asks two questions:
 
 1. What predicts a word's preference for back suffixes, p(back): its phonological similarity to other loanwords, its distributional-semantic similarity to them, or its etymology?
-2. Does either similarity space recover the etymological stratum of a word: educated (Latin, French, Italian, Spanish) or colloquial (German, Yiddish)?
+2. Does either similarity space predict a word's source language: English, German, French, Latin, Yiddish or Italian?
 
-Both are answered in one step: each similarity space enters a mixed model of the corpus counts as a covariance structure over words.
+Both are answered in one step: each similarity space enters a mixed model of the outcome as a covariance structure over words.
 
 ## Running the code
 
@@ -22,6 +22,7 @@ Rscript script/vis.R
 
 - `fit_gp.R` prints its model comparison tables, writes them to `tab/`, and writes `dat/be5_preds.tsv`. It takes about two minutes, because it loads the leave-one-out refits from `fit/gp_loo.rds`. `fit/` is not tracked: on a fresh clone, uncomment the refit block in `fit_gp.R` first, which takes about 15 minutes.
 - `bootstrap_gp.R` is a parametric bootstrap of the one comparison where the criteria disagree (see *Parametric bootstrap of the label test*). It runs for hours. Its header explains how to run it unattended, and how to summarise a run while it is in progress. It writes `tab/bootstrap_labels.tsv`.
+- `sim_lang.R` is a simulation check of the p(language) models (see *The p(language) models*). It loads its results from `fit/sim_lang.rds`. On a fresh clone, uncomment its simulation block first, which takes about 10 minutes. It writes `tab/language_sim.tsv`.
 - `vis.R` writes four PDFs to `viz/`, and one PDF per panel to `~/Documents/latex/vh_krr_hun/viz` (`panel_dir` at the top of the script).
 
 Building the dataset from scratch needs the external inputs below. Its outputs are all tracked in `dat/`.
@@ -128,7 +129,7 @@ p(back), ten models:
 - The phon x sem kernel is the elementwise product of the two kernels. By the Schur product theorem it is a valid covariance matrix. Two words are correlated under it only if they are close in both spaces, so it is the kernel version of an interaction.
 - Model 6 is also refitted three times, each time without one covariate, to test each covariate over the rest of the model. It is refitted once more without both etymological labels (language and international), keeping frequency: this is the label test.
 
-p(colloquial), four models (intercept only, phon, sem, both). These use the 118 words with a stratum label and one binary observation per word, so they have no `(1 | lemma)`.
+p(language), four models (intercepts only, phon, sem, both), on the 174 words from six source languages. These are multinomial models with one observation per word, so they are set up differently: see *The p(language) models*.
 
 ### Why the distances have to be Euclidean
 
@@ -156,7 +157,7 @@ What `fit_gp.R` does:
 - **Sigma and the kernels.**
   1. Sigma is the median pairwise distance of each Euclidean matrix: 4.83 phonological, 1.35 semantic (the median heuristic). It is computed from the distances alone.
   2. The kernel is `K_ij = exp(-d_ij^2 / (2 sigma^2))`. With sigma at the median distance, the median word pair has a kernel correlation of exp(-1/2) = 0.61 in both spaces.
-  3. The same two kernels are used in every model. For the stratum models they are cut down to the rows and columns of the 118 labelled words. A submatrix of a valid covariance matrix is itself valid.
+  3. The same two kernels are used in every model. For the p(language) models they are cut down to the rows and columns of the 174 words from the six languages. A submatrix of a valid covariance matrix is itself valid.
   4. Each kernel enters as a correlation matrix (unit diagonal), so its estimated standard deviation is the sd of that similarity effect on the log-odds scale. The variances are estimated in every fit; sigma is not.
   5. As a safeguard, eigenvalues below 1e-6 are raised to 1e-6 and the matrix is rescaled to unit diagonal, so that it is strictly positive definite for fitting. With these kernels this changes nothing: the smallest eigenvalues are 0.005 (phonological) and 0.11 (semantic), and no entry moves by more than 1e-13.
   - Why sigma is fixed rather than estimated: choosing it by likelihood would select it on the outcome, which the 1-df tests do not account for. And when a kernel's variance is 0, sigma has no effect on the model at all, so it cannot be tested together with the variance. With sigma fixed first, each kernel test is a test of one variance.
@@ -196,7 +197,7 @@ Reading:
 - Phonology is ahead of semantics in every setting, both on its own and added to the other.
 - The place of the repair matters least: no test moves by more than 3.0.
 - Sigma matters more, mainly for the tests with both kernels. At half sigma each kernel adds less over the other.
-- Not covered: the models with covariates or the phon x sem kernel (4, 6 to 10) and the stratum models are not refitted.
+- Not covered: the models with covariates or the phon x sem kernel (4, 6 to 10) and the p(language) models are not refitted.
 - Weakness: half and double are a conventional bracket, not derived from the data, and the check runs on the same data as the main analysis.
 
 ### Model comparison
@@ -205,7 +206,7 @@ Reading:
 - **Bayes factors** (`performance::test_bf`) on the same pairs, full model over reduced, from the BIC approximation. Also phonology vs semantics (model 2 over 3), which are not nested.
 - **AIC and BIC** over all models.
 
-All three are in `tab/back_tests.tsv`, `tab/back_ic.tsv` and the `colloquial` equivalents.
+All three are in `tab/back_tests.tsv`, `tab/back_ic.tsv` and the `language` equivalents.
 
 #### How to read the comparisons, if you would normally pick a model
 
@@ -238,7 +239,7 @@ Every criterion agrees on the kernels, the phon x sem kernel and international. 
 Why a bootstrap and not a permutation:
 
 - The labels stay attached to their words, so their correlation with phonology is kept. The null is "the labels add nothing beyond similarity".
-- Shuffling the labels would also break their link to phonology, and phonology recovers the strata. The null would then be "the labels are unrelated to everything", which is the wrong question.
+- Shuffling the labels would also break their link to phonology, and phonology predicts source language (see *The p(language) models*). The null would then be "the labels are unrelated to everything", which is the wrong question.
 
 The output also reports the mean and 95th percentile of the bootstrap chi-squared against the chi-squared(7) reference, which shows how far the asymptotic test is off.
 
@@ -284,6 +285,74 @@ A shortcut that uses the neighbours' effects from the full fit is not used. Thos
 
 The predictions are for description and figures. The tests above carry the inference.
 
+### The p(language) models
+
+The second question: do words that are close in a similarity space tend to share a source language? The question is whether they do at all, not which language is predicted best.
+
+The outcome is the source language of 174 words: English (57), German (49), French (25), Latin (25), Yiddish (9) and Italian (9). The other 25 words (Other and the languages with fewer than 5 words) are left out. There are no covariates. International is left out because it adds nothing in p(back) (0.1 chi-squared over the rest of model 6).
+
+glmmTMB has no multinomial family, so the multinomial is fitted as a Poisson model, the multinomial-Poisson transformation (Baker 1994):
+
+```
+y ~ candidate + equalto(0 + lemma_w | g, V_w) +
+  propto(0 + lemma_phon | candidate, K_phon) + propto(0 + lemma_sem | candidate, K_sem)
+```
+
+- There is one row per word and candidate language, 1,044 rows in all. `y` is 1 for the word's own language and 0 for the other five. Poisson counts conditioned on their total are multinomial.
+- `candidate`: a log-odds per language against English, i.e. the language shares.
+- `equalto(0 + lemma_w | g, V_w)`: a word intercept, which absorbs each word's total (always 1). Its covariance is fixed at 100² × identity, i.e. sd 100.
+- Each `propto()` term has one group per candidate language. Every language, English included, gets its own kernel effect over the words, and all six share one sd. So each kernel test is a test of one variance, as for p(back). Since English gets a kernel effect too, the test does not depend on which language is the baseline.
+
+Why the word intercept is a random effect with a fixed sd, not a fixed effect per word:
+
+- The textbook transformation uses a fixed effect per word. It is exact without random effects. With them, the word intercept is maximised instead of integrated, and the Laplace step treats each word's total as evidence about the kernel effects. In simulation this pulls the kernel sd to 0 (see the table below).
+- Integrated over a wide normal prior, the word intercept leaves the multinomial likelihood up to a constant. The constant cancels in every comparison.
+- The prior has to be wide. It penalises words whose intercept is far from the others', and the kernel models spread the word intercepts more, so a narrow prior costs them more. At sd 10 the chi-squared values were up to 2 lower and the kernel sds about 0.5 lower. From sd 30 up nothing changes (checked up to 1,000).
+- `equalto()` fixes the sd. glmmTMB's `map` argument cannot, because glmmTMB rebuilds the map whenever a `propto()` term is in the model.
+
+Simulation check (`sim_lang.R`, `tab/language_sim.tsv`). Languages are simulated on the real words and the real phonological kernel, from the model above, with a true kernel sd of 0 or 2. Each data set is fitted with models 1 and 2, with the word intercept fixed (A) or with sd 100 (B):
+
+| true sd | version | converged | median sd | median chi-squared | significant at .05 | chi-squared below 0 |
+|---|---|---|---|---|---|---|
+| 0 | A, fixed | 12 of 12 | 0.00 | 0.00 | 0 | 0 |
+| 0 | B, sd 100 | 12 of 12 | 0.00 | 0.00 | 0 | 0 |
+| 2 | A, fixed | 12 of 12 | 0.00 | 0.00 | 1 | 0 |
+| 2 | B, sd 100 | 11 of 12 | 1.05 | 1.14 | 3 | 1 |
+
+Medians and counts are over the converged runs.
+
+- Under the null, both versions behave: no rejections.
+- With a true sd of 2, A estimates about 0. Its tests are useless for this question.
+- B finds the effect, but shrinks the sd and has little power. So the p(language) tests are conservative: a significant kernel can be trusted, a non-significant one is weak evidence. The sds are probably too small.
+- B had two failures with a true sd of 2. One run did not converge, and in one the phon model fitted worse than the model without it. On the real data all four fits converged, and every chi-squared is positive.
+- The real data carry much more signal than the simulation: phonology gives 50.2 there. Speculation: the real structure comes in tight clusters (Italian *-ett*, English), not as the smooth surface the simulation draws.
+- Weakness: 12 data sets per setting, the phonological kernel only, and one true sd above 0.
+
+Results (`tab/language_tests.tsv`, `tab/language_sd.tsv`), chi-squared with 1 df:
+
+| comparison | chi-squared | p | log Bayes factor |
+|---|---|---|---|
+| phon over intercepts | 50.2 | < .001 | 21.6 |
+| sem over intercepts | 19.7 | < .001 | 6.4 |
+| sem added to phon | 9.2 | .002 | 1.1 |
+| phon added to sem | 39.6 | < .001 | 16.3 |
+
+AIC prefers the model with both kernels (2459.3) over phon only (2466.5), sem only (2497.0) and intercepts only (2514.7). BIC agrees (2498.9 against 2501.2 for phon only). In the model with both kernels, the kernel sds are 2.95 (phonological) and 2.10 (semantic).
+
+Reading:
+
+- Both similarity spaces predict source language, and each adds to the other. Phonology is the stronger.
+- Semantics added to phonology is the weakest result. The likelihood ratio test and AIC support it, but the Bayes factor is only 3.1. BIC counts the 1,044 rows, not the 174 words, so it leans towards the smaller model.
+- The earlier binary outcome, colloquial (German, Yiddish) against educated (Latin, French, Italian, Spanish), gave the opposite answer for semantics: nothing added over phonology. Two things differ. That outcome had no English words. And in one-vs-rest binomial fits (each language against the other five; a check not kept in the repo), semantics added to phonology comes mostly from English (11.6), then German (3.9), and is absent for French and Latin. Speculation: English loans cluster in a few semantic fields.
+- The language log-odds in `tab/language_fixef.tsv` are only interpretable in model 1, as the language shares. In the kernel models they trade off with each language's kernel effect, which has a large shared component (the kernels are flat), so their standard errors are large.
+- Weakness: one sd for all six languages. A language whose words cluster more tightly than the others' is averaged with them.
+- Weakness: 25 of the 174 words are marked international, including 7 of the 9 Italian words. For these the source language is less certain.
+
+Alternatives considered:
+
+- **mgcv `multinom`:** a true multinomial, but with a baseline category. The baseline-free version adds a term shared by all linear predictors, which stands in for the baseline's kernel effect. It crashes mgcv's initialiser, which assumes no more coefficients than observations per linear predictor. With a custom initialiser, one fit had not finished after 90 minutes. The version with a baseline is fast, but its kernel test depends on which language is the baseline.
+- **One binomial model per language:** this works for the four large languages but not for Yiddish and Italian. With 9 words each, the phonological kernel separates them almost perfectly and its sd runs into the hundreds. The six tests are dependent, so they cannot be averaged. Holm across languages would be the test of "at all".
+
 ## Figures (`vis.R`)
 
 ```
@@ -310,6 +379,7 @@ script/
   complete_data.R                Keeps words with a word vector
   fit_gp.R                       Models, comparison, leave-one-out predictions
   bootstrap_gp.R                 Parametric bootstrap of the label test
+  sim_lang.R                     Simulation check of the p(language) models
   vis.R                          Figures
 
 dat/
@@ -328,21 +398,21 @@ dat/
   siptar_torkenczy_toth_racz_hungarian.tsv  Binary phonological feature matrix, input to janet
   words.txt                      The modelled words as one regular expression, written by vis.R
 
-tab/                             Model output, written by fit_gp.R (and bootstrap_gp.R)
+tab/                             Model output, written by fit_gp.R (and bootstrap_gp.R, sim_lang.R)
   hyperparameters.tsv            Sigma and distance diagnostics
   back_tests.tsv                 p(back): likelihood ratio tests and Bayes factors
   back_ic.tsv                    p(back): AIC and BIC
   back_sd.tsv                    p(back): random effect sds
   back_fixef.tsv                 p(back): fixed effects with Wald 95% intervals
-  colloquial_*.tsv               The same for p(colloquial)
+  language_*.tsv                 The same for p(language): tests, ic, sd, fixef
+  language_sim.tsv               Simulation check of the p(language) models, written by sim_lang.R
   sensitivity.tsv                Kernel tests at half and double sigma, and with the repair on the kernel
   bootstrap_labels.tsv           Bootstrap p value of the label test
 
 fit/                             Not tracked
   gp_loo.rds                     Leave-one-out predictions
   boot/                          Bootstrap chunks from bootstrap_gp.R
-
-gp.md                            Modelling notes
+  sim_lang.rds                   Simulation results from sim_lang.R
 ```
 
 ## Data dictionary
